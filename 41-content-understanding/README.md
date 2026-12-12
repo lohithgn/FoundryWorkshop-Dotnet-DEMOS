@@ -1,9 +1,8 @@
 # Lab 41: GA schema-based Content Understanding
 
-> **Migration status:** .NET 10 file-based C# is the current lab workflow.
-> Original Python sources and requirements are retained unchanged temporarily
-> for the staged root-runner integration; Python-era evidence below is historical
-> and does not validate the .NET port. No .NET live Azure validation is claimed.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 Uses **native Azure Content Understanding GA API `2025-11-01`**, not Document
 Intelligence `prebuilt-invoice` and not an LLM guessing from a local PDF.
@@ -77,6 +76,23 @@ dotnet run --file test_demo.cs
 dotnet restore generate_assets.cs
 dotnet build generate_assets.cs --no-restore
 dotnet run --file generate_assets.cs -- --help
+```
+
+To deploy, test and run the lab through the shared runner, from the repository root:
+
+```bash
+dotnet run --file deploy.cs -- --demo 41 --location eastus2
+```
+
+To deploy manually instead, from this lab directory, write the same root-shaped
+`.azure/deployment.json` that the runner saves:
+
+```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+mkdir -p .azure
+az group create --name rg-foundry-content-understanding-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+SUBSCRIPTION="$(az account show --query id -o tsv)"
+az deployment group create --resource-group rg-foundry-content-understanding-demo --name content-understanding-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query "{subscription:'$SUBSCRIPTION',resourceGroup:'rg-foundry-content-understanding-demo',outputs:properties.outputs}" -o json > .azure/deployment.json
 ```
 
 `generate_assets.cs` rewrites the committed PDF/WAV fixtures when run without

@@ -1,9 +1,8 @@
 # 44 — Cloud evaluator breadth and native agent optimizer
 
-> **Migration status:** .NET 10 file-based C# is the current lab workflow.
-> Original Python sources and requirements are retained unchanged temporarily
-> for staged root-runner integration. Python-era evidence below is historical
-> and does not validate the .NET port; no .NET live Azure validation is claimed.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 Three independently reported **native cloud** stages:
 
@@ -22,6 +21,23 @@ creation/role-assignment rights and Foundry User (assigned by Bicep), both model
 quotas below, and native dataset-generation/evaluation/optimizer availability.
 SDK serialization and successful deployment alone do not prove preview access.
 
+To deploy, test and run the lab through the shared runner, from the repository root:
+
+```bash
+dotnet run --file deploy.cs -- --demo 44 --location eastus2
+```
+
+To deploy manually instead, from this lab directory:
+
+```bash
+az account set --subscription "<subscription-id>"
+mkdir -p .azure
+az group create --name rg-foundry-evaluation-optimizer-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --resource-group rg-foundry-evaluation-optimizer-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
+  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+dotnet run --file demo.cs -- --preflight
+dotnet run --file demo.cs
+```
 From this lab directory, restore/build and run safe help and offline checks:
 
 ```bash

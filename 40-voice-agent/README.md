@@ -14,15 +14,11 @@ No microphone, speaker, audio device or local server is required.
 Missing response, code mismatch, preview denial or missing persistence fails
 with exit status 1; text-only or simulated execution never passes this smoke.
 
-## Transitional Python prerequisites and preview
+## Prerequisites and preview
 
-These Python prerequisites apply to the existing Python root runner and
-`demo.py`; they are retained for transitional compatibility. The C# entry points
-are described separately below and do not use the Python virtual environment.
-
-- Python 3.10+, Azure CLI/Bicep and `az login` as a user with resource creation
-  and role-assignment permissions. Entra `AzureCliCredential` only; local auth
-  is disabled and no API keys, tokens or OAuth secrets are stored.
+- .NET 10 SDK (10.0.300+), Azure CLI/Bicep and `az login` as a user with resource
+  creation and role-assignment permissions. Entra Azure CLI user tokens only; local
+  auth is disabled and no API keys, tokens or OAuth secrets are stored.
 - **Subscription access to the prompt voice agent preview**, a supported
   project region, and a managed voice model available to that project.
   A model appearing in the regional catalog does **not** prove preview access.
@@ -32,10 +28,8 @@ are described separately below and do not use the Python virtual environment.
   before provisioning. It explicitly leaves preview access unverified.
   If rejected, review the service error and request the documented preview
   access; don't substitute ordinary realtime chat or local speech orchestration.
-- Native APIs use the official `azure-ai-projects[voice]==2.10.0` SDK.
-  The lab installs its own `.venv`; no shared environment is changed.
 
-## .NET 10 file-based counterpart
+## .NET 10 file-based app
 
 The C# implementation is a genuine file-based .NET 10 app and makes the native
 Foundry voice-agent REST/WebSocket calls directly. It has no project/solution
@@ -66,14 +60,13 @@ entitlement:
 dotnet run --file demo.cs -- --preflight --location eastus2
 ```
 
-The existing Python root runner remains responsible for deployment. It deploys
-and runs the Python voice demo. After deployment, return to the repository root
-for deployment, then enter the lab directory to run the C# demo against the same
-saved `.azure/deployment.json` outputs:
+The shared root runner deploys and runs the C# voice demo. To deploy, return to
+the repository root, then re-enter the lab directory to replay the C# demo
+against the saved `.azure/deployment.json` outputs:
 
 ```bash
 cd ..
-python3 deploy.py --demo 40 --location eastus2
+dotnet run --file deploy.cs -- --demo 40 --location eastus2
 cd 40-voice-agent
 dotnet run --file demo.cs
 ```
@@ -92,42 +85,34 @@ dotnet run --file generate_audio.cs
 No live deployment or voice workload was run as part of this conversion.
 Offline fixtures do not establish preview access or live service evidence.
 
-## Transitional Python compatibility docs
+## Root runner and manual deployment
 
-From the repository root, the compatibility deployment command is:
+From the repository root, the deployment command is:
 
 ```bash
-python3 deploy.py --demo 40 --location eastus2
+dotnet run --file deploy.cs -- --demo 40 --location eastus2
 ```
 
-The shared Python root runner and `requirements.txt` remain unchanged for staged
-workshop compatibility. The root runner installs requirements, runs offline tests, deploys and calls
-`demo.py` without microphone interaction. Standard mappings are
+The root runner runs offline tests, deploys and calls `demo.cs` without
+microphone interaction. Standard mappings are
 `endpoint -> AZURE_OPENAI_ENDPOINT`, `projectEndpoint -> FOUNDRY_PROJECT_ENDPOINT`,
 and `deployment -> AZURE_OPENAI_DEPLOYMENT`. Optional `FOUNDRY_VOICE_AGENT_MODEL`
 overrides the managed model; `FOUNDRY_VOICE_AGENT_NAME` overrides the saved name.
-The script also reads root-shaped `.azure/deployment.json`, so replay needs no
+The app also reads root-shaped `.azure/deployment.json`, so replay needs no
 manual output exports:
 
 ```bash
 cd 40-voice-agent
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m unittest -v
-.venv/bin/python demo.py --preflight --location eastus2
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs -- --preflight --location eastus2
 az bicep build --file infra/main.bicep --stdout
 az bicep lint --file infra/main.bicep
 mkdir -p .azure
 az group create --name rg-foundry-voice-agent-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --resource-group rg-foundry-voice-agent-demo --name voice-agent-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" -o json > .azure/arm-deployment.json
-.venv/bin/python - <<'PY'
-import json, subprocess
-from pathlib import Path
-arm = json.loads(Path(".azure/arm-deployment.json").read_text())
-subscription = subprocess.check_output(["az", "account", "show", "--query", "id", "-o", "tsv"], text=True).strip()
-Path(".azure/deployment.json").write_text(json.dumps({"subscription": subscription, "resourceGroup": "rg-foundry-voice-agent-demo", "outputs": arm["properties"]["outputs"]}, indent=2))
-PY
-.venv/bin/python demo.py
+outputs="$(az deployment group create --resource-group rg-foundry-voice-agent-demo --name voice-agent-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query properties.outputs -o json)"
+subscription="$(az account show --query id -o tsv)"
+printf '{"subscription":"%s","resourceGroup":"rg-foundry-voice-agent-demo","outputs":%s}\n' "$subscription" "$outputs" > .azure/deployment.json
+dotnet run --file demo.cs
 ```
 
 The standalone commands save outputs; the root runner saves the required
@@ -138,11 +123,12 @@ Bicep exposes `location`, `principalId`, `accountName`, `projectName` and
 
 ## Evidence and cost
 
-The previous Python implementation was verified in this subscription on
-2026-11-03: **16 offline tests passed**,
+Historical Python evidence: the previous Python implementation was verified in
+this subscription on 2026-11-03: **16 offline tests passed**,
 Bicep build/lint and EastUS2 ARM deployment succeeded, and the native managed
 spoken WebSocket turn, both transcripts, persisted conversation and stereo
-recording all passed live. The authoritative replay result is `.azure/live-report.json`.
+recording all passed live. This does not validate the .NET port; no .NET live
+Azure validation is claimed. The authoritative replay result is `.azure/live-report.json`.
 
 All runtime evidence stays in ignored `.azure/`: `deployment.json`,
 `preflight.json`, `agent.json`, `session.json`, `conversation.json`,
@@ -157,7 +143,7 @@ reserved model capacity in this template. Delete the isolated RG when finished:
 `az group delete --name rg-foundry-voice-agent-demo --yes --no-wait`.
 
 The committed synthetic WAV was generated locally with macOS `say`, Samantha,
-145 words/minute, mono PCM16 24 kHz. `python3 generate_audio.py` regenerates it
+145 words/minute, mono PCM16 24 kHz. `dotnet run --file generate_audio.cs` regenerates it
 on macOS; the fixed committed bytes run unchanged on Linux/Windows. No personal
 data, cloud TTS service or microphone recording is included.
 
@@ -168,6 +154,6 @@ data, cloud TTS service or microphone recording is included.
 - [Official spoken-audio SDK sample](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/samples/agents/voice/sample_voice_agent_realtime_audio_conversation_async.py)
 - [Native recording download](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/prompt-voice-agent#read-the-conversation-back)
 
-The official SDK sample and current Learn pages were fetched before implementing
-the APIs; installed SDK signatures, actual unit tests and live service responses
-are the validation sources. Pylance was unavailable in this session.
+The official SDK sample and current Learn pages describe the service contract
+the C# REST/WebSocket calls follow; offline tests and live service responses are
+the validation sources.

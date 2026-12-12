@@ -4,9 +4,7 @@ Start here before the routing and agent labs. Use a local probability exercise,
 then real Microsoft Foundry model calls to understand sampling and execution
 choices. Authentication uses **Microsoft Entra ID, never an API key**.
 
-> **Migration transition:** Use the .NET 10 commands below. Original Python files
-> and requirements are temporarily retained unchanged for the root runner while
-> issue #1 integrates the lab conversions; they are not the current lab commands.
+> **Migration status:** .NET 10 file-based C# is the lab workflow.
 
 ## Learning goals
 
@@ -161,11 +159,10 @@ Equivalent model flags are `--deployment`, `--reasoning-deployment` and
 ``DefaultAzureCredential` disables interactive browser fallback; check which
 CLI/managed identity is active.
 
-The root runner is temporarily Python during the staged integration in issue #1.
-From the repository root, it can still discover number **0**:
+From the repository root, the shared .NET runner can discover number **0**:
 
 ```bash
-python3 deploy.py --subscription YOUR_SUBSCRIPTION_ID --demo 0
+dotnet run --file deploy.cs -- --subscription YOUR_SUBSCRIPTION_ID --demo 0
 ```
 
 It deploys to `rg-foundry-model-basics-demo`, maps all three deployment outputs

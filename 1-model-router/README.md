@@ -5,9 +5,7 @@ which underlying model actually answered each request. Model router chooses a
 model based on the prompt; the C# code never chooses an underlying model.
 Allow about 3-5 minutes to present after provisioning.
 
-> **Migration transition:** Use the .NET 10 commands below. Original Python files
-> and requirements are temporarily retained unchanged for the root runner while
-> issue #1 integrates the lab conversions; they are not the current lab commands.
+> **Migration status:** .NET 10 file-based C# is the lab workflow.
 
 ## What gets deployed
 
@@ -37,7 +35,7 @@ This is a public Azure workshop setup, not a production networking design.
 ## 1. Deploy
 
 To deploy, install dependencies, and run local tests plus this live demo in one
-command, the transitional Python root runner can still be run as `python3 deploy.py --demo 1` from the repository root. Omitting
+command, run `dotnet run --file deploy.cs -- --demo 1` from the repository root. Omitting
 `--demo 1` selects every discovered lab, including billable training/evaluation
 and labs with additional tenant prerequisites. See the
 [repository runner instructions](../README.md) for subscription selection, logs,

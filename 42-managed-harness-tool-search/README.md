@@ -1,9 +1,8 @@
 # 42 — Managed Copilot harness and native tool search
 
-> **Migration status:** .NET 10 file-based C# is the current lab workflow.
-> Original Python sources and requirements are retained unchanged temporarily
-> for staged root-runner integration; historical Python evidence below is not
-> .NET live validation. No .NET live Azure validation is claimed.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 This lab uses **real Foundry features**, not a local agent loop:
 
@@ -32,6 +31,23 @@ dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
 ```
 
+To deploy, test and run the lab through the shared runner, from the repository root:
+
+```bash
+dotnet run --file deploy.cs -- --demo 42 --location swedencentral
+```
+
+To deploy manually instead, from this lab directory:
+
+```bash
+az account set --subscription "<subscription-id>"
+mkdir -p .azure
+az group create --name rg-foundry-managed-harness-tool-search-demo --location swedencentral --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --resource-group rg-foundry-managed-harness-tool-search-demo --template-file infra/main.bicep --parameters location=swedencentral principalId="$(az ad signed-in-user show --query id -o tsv)" \
+  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+dotnet run --file demo.cs -- --preflight
+dotnet run --file demo.cs
+```
 Offline checks cover `toolbox_search` serialization, structured/JSON-text MCP
 results and MCP errors, Skills preview headers on JSON and multipart requests,
 and agent-scoped conversation/invocation/cleanup URLs with `api-version=v1`.

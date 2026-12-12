@@ -1,9 +1,8 @@
 # 43 — Native one-time agent routines
 
-> **Migration status:** .NET 10 file-based C# is the current lab workflow.
-> Original Python sources and requirements are retained unchanged temporarily
-> for staged root-runner integration. Python-era evidence below is historical
-> and does not validate the .NET port; no .NET live Azure validation is claimed.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 > **Current strict live status: BLOCKED.** The final root replay failed native
 > agentic-token issuance despite explicit creator dispatch identity and ready,
@@ -28,6 +27,26 @@ A manual dispatch or locally created response cannot satisfy this lab's evidence
 Requires the .NET 10 SDK, Azure CLI/Bicep, a signed-in Entra user with resource
 creation/role-assignment rights, the model quota below, and native routine preview
 availability. Preview/API access is separate from successful ARM deployment.
+
+To deploy, test and run the lab through the shared runner, from the repository root:
+
+```bash
+dotnet run --file deploy.cs -- --demo 43 --location eastus2
+```
+
+To deploy manually instead, from this lab directory:
+
+```bash
+az account set --subscription "<subscription-id>"
+mkdir -p .azure
+az group create --name rg-foundry-agent-routines-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --resource-group rg-foundry-agent-routines-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
+  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+dotnet run --file demo.cs -- --preflight
+dotnet run --file demo.cs
+# Optional native agent-identity dispatch; tenant issuance failures remain BLOCKED/nonzero:
+dotnet run --file demo.cs -- --dispatch-identity agent
+```
 
 Restore/build each file-based entry point; help and the offline harness make no
 Azure calls:

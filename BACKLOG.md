@@ -7,6 +7,14 @@ on the existence of code or passing mocks. The 2026-11-03 documentation review
 reconciled historical baseline results without rerunning paid Azure tests.
 See the [catalog](./demos.md) for what each lab actually demonstrates.
 
+## .NET 10 migration integration gate
+
+All lab conversion issues (#2, #3, #4, #5, #8, #9, and #11) are merged, and the
+shared runner and offline harness are .NET 10 file-based apps. Python sources,
+requirements files, and lab 36's Python-only `runtime/Dockerfile` were removed in
+the final cutover; lab 36's hosted runtime is packaged by `runtime/Dockerfile.net10`.
+Python-era evidence below is historical. Live .NET verification has not been run.
+
 ## F000 - Microsoft Foundry: Model basics
 
 **Type:** Feature
@@ -65,7 +73,7 @@ model, latency, and token usage. The simple/writing prompts selected
 `FW-GLM-5.3-Flash`; reasoning selected `grok-4-1-fast-reasoning`. Routing results
 are illustrative, not guarantees. Resources remain deployed.
 
-The runner and usage instructions are in [deploy.py](./deploy.py) and the
+The runner and usage instructions are in [deploy.cs](./deploy.cs) and the
 [repository README](./README.md). Deployment outputs and the live transcript are
 saved locally under `1-model-router/.azure/` (ignored by Git).
 

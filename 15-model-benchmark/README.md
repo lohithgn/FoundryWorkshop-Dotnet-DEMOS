@@ -1,8 +1,8 @@
 # 15 — Repeatable model selection
 
-> **Migration note:** The Python entry point and `requirements.txt` remain unchanged
-> temporarily for the root runner. They are transitional compatibility files; use
-> the .NET 10 file-based app below for this lab.
+> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
+> app below. Any Python-era evidence in this README is historical and does not validate
+> the .NET port.
 
 Run the **same six labeled synthetic support tickets** against GPT-4.1-mini,
 GPT-4.1, and actual Azure **Model Router**, three times each. There is no local

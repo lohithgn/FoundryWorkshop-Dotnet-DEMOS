@@ -60,22 +60,19 @@ The trusted workshop participants all see the same synthetic corpus.
 
 ## Deploy and run the .NET 10 implementation
 
-### Transitional root-runner deployment (pending issue #1)
+### Root-runner deployment
 
-This repository-root command belongs to `deploy.py`, not to lab 27's C# app.
-Keep this instruction transitional until issue #1 migrates the root runner; this
-lab does not provide a local C# deployment entrypoint.
+Run this command from the repository root; it uses the root `deploy.cs` runner.
+This lab does not provide a local C# deployment entrypoint.
 
 ```bash
 az login
-python3 deploy.py --subscription "<subscription-id>" --demo 27 \
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 27 \
   --location eastus2 --search-location westus2
 ```
 
-The root runner still uses the transitional Python lab entrypoint. For the C#
-implementation, deploy infrastructure and save outputs as described in the
-standalone steps below (or complete the root deployment first), then run the C#
-file-based app from this folder. It uses `AzureCliCredential` and direct REST
+Alternatively, deploy infrastructure and save outputs as described in the
+standalone steps below, then run the C# file-based app from this folder. It uses `AzureCliCredential` and direct REST
 calls; no `.csproj` or solution is required.
 
 The exact .NET restore, build, safe help, and offline regression commands are:
@@ -99,10 +96,7 @@ actual retrieval activity/references, and invokes the persistent agent through
 MCP. It preserves the same 15-minute per-source ingestion limit and visible,
 bounded 403 retry behavior.
 
-`demo.py`, `test_demo.py`, and `requirements.txt` remain unchanged as a
-**transitional Python implementation** for existing workflows; the C# files are
-independent implementations, not Python wrappers.
-Python 3.10+ remains necessary only for that transitional workflow.
+Prerequisite: .NET 10 SDK. The C# files are the lab implementation.
 
 The default group is `rg-foundry-FoundryIQwithKB-demo`. State is saved in ignored
 `.azure/deployment.json`; actual ingestion, definitions, agent version, retrieval,
@@ -237,10 +231,12 @@ dotnet run --file test_demo.cs --no-build
 Offline C# tests verify Blob ingestion contracts, source/base and MCP wiring,
 readback/error handling, exact document coverage, polling, HTTP retry behavior,
 agent lifecycle requests, and grounded-response validation. They don't establish
-live Azure access or portal rendering. The retained transitional Python tests can
-also be run with `.venv/bin/python -m unittest discover -s . -p 'test_*.py' -v`.
+live Azure access or portal rendering.
 
-### Live verification on 2026-10-26
+### Historical live verification on 2026-10-26 (Python era)
+
+This is historical evidence from the former Python implementation and root runner;
+it does not validate the .NET port, and no .NET live Azure validation is claimed.
 
 Deployed and left running in `rg-foundry-FoundryIQwithKB-demo`, with Foundry
 and Storage in East US 2 and Basic Search in West US 2:

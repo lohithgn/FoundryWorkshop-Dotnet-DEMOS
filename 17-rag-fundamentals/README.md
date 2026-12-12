@@ -1,8 +1,8 @@
 # 17 — RAG fundamentals before Foundry IQ
 
-> **Migration note:** The Python entry point and `requirements.txt` remain unchanged
-> temporarily for the root runner. They are transitional compatibility files; use
-> the .NET 10 file-based app below for this lab.
+> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
+> app below. Any Python-era evidence in this README is historical and does not validate
+> the .NET port.
 
 The application chunks three synthetic documents, calls a real Foundry-hosted embedding
 deployment, uploads vectors to **real Azure AI Search**, retrieves evidence, then calls
@@ -119,7 +119,7 @@ The live runner validated citations and quotes against actual retrieved passages
 
 Recall@3 was 1.0 in every configuration. MRR@3 was 0.833 for 12-word keyword
 chunks and 1.0 otherwise, matching the previous run. Index-name readback before
-and after the run confirmed no new indexes remained. The historical live run above was executed by the transitional Python version;
+and after the run confirmed no new indexes remained. The historical live run above was executed by the historical Python version (Python-era evidence; it does not validate the .NET port);
 the .NET offline harness is validated separately. Evidence is retained in ignored `.azure/live-2026-10-26.log` and
 `.azure/live-2026-10-26.json`.
 
@@ -140,7 +140,7 @@ Delete the dedicated resource group to stop resource charges:
 
 ```sh
 az group delete --name "$RG" --yes --no-wait
-rm -rf .azure .venv __pycache__
+rm -rf .azure
 ```
 
 ## Verified API references

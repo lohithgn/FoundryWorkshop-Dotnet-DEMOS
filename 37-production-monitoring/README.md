@@ -1,6 +1,11 @@
 # Lab 37 - Detect, diagnose, and recover a live agent regression
 
-> **Live verification on 2026-10-27: blocked, not a completed demo.**
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
+
+> **Historical Python live verification on 2026-10-27 (pre-migration Python
+> harness; not .NET evidence): blocked, not a completed demo.**
 > Infrastructure, both agents, all three UI scenarios and response-correlated
 > traces work. However, the enabled native continuous-evaluation rules produced
 > no automatic runs, and the strict live gate timed out after 20 minutes.
@@ -33,10 +38,10 @@ automatic remediation, or a full replacement for the Foundry portal.
 The automatic verdict/recovery sequence has **not** passed live; the working
 manual cloud-grader diagnostic is not evidence that continuous evaluation fired.
 
-## .NET 10 file-based counterpart
+## .NET 10 file-based apps
 
-Requires the .NET 10 SDK. The `.cs` files are independent .NET 10 file-based applications, with no project,
-solution, or Python wrapper. They provide executable offline regression coverage
+Requires the .NET 10 SDK. The `.cs` files are independent .NET 10 file-based applications, with no project
+or solution file. They provide executable offline regression coverage
 for evaluation/response identity matching, strict verdict validation, pending
 state, bounded UI request bodies, JSON-root validation, service-error status mapping,
 input boundaries, and loopback/origin policy. The cloud implementation uses
@@ -67,9 +72,8 @@ dotnet run --file ui.cs -- --help
 
 `deploy_lab.cs --infra-only` provisions billable Azure resources and is not an
 offline test. Full `deploy_lab.cs` and `demo.cs --live-test` perform paid/live cloud
-operations and were not part of validation. The Python deployment, setup, live-test,
-and UI sections below remain the **transitional compatibility path**; they are
-unchanged and do not silently substitute local grading or fallback results.
+operations and were not part of validation. They never silently substitute local
+grading or fallback results.
 
 Cloud-backed C# commands (not part of offline validation; these create resources,
 invoke models, and trigger paid continuous evaluations):
@@ -84,9 +88,9 @@ dotnet run --file ui.cs -- --port 8037
 Running `deploy_lab.cs` without `--infra-only` also runs setup and the complete
 live regression/recovery gate.
 
-## Transitional Python prerequisites
+## Prerequisites
 
-- Python 3.10+, Azure CLI/Bicep, and `az login` as a user with resource creation
+- .NET 10 SDK, Azure CLI/Bicep, and `az login` as a user with resource creation
   and role-assignment permissions in the selected subscription.
 - `eastus2` availability for native continuous evaluation, current agent endpoints,
   and GPT-5.4 mini Global Standard quota (10 capacity units).
@@ -100,14 +104,12 @@ Publisher for trace ingestion, plus Reader on Application Insights and Log
 Analytics Reader on its workspace for service-side trace access. No Azure credentials are stored in the repository
 or sent to the browser.
 
-## Transitional Python deploy and test
+## Deploy and test
 
 From this directory:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python deploy_lab.py --prefix rg-foundry
+dotnet run --file deploy_lab.cs -- --prefix rg-foundry
 ```
 
 Only **rg-foundry-production-monitoring-demo** is deployed. The command provisions
@@ -129,8 +131,8 @@ az group create --name rg-foundry-production-monitoring-demo --location eastus2 
 To repeat without reprovisioning:
 
 ```bash
-.venv/bin/python -m unittest -v
-.venv/bin/python demo.py --live-test
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs -- --live-test
 ```
 
 For a complete pass, the six live responses must produce this matrix. It is the
@@ -147,10 +149,10 @@ failed evaluator service or failed lab. Evaluation infrastructure errors fail th
 lab explicitly. The known-good route is restored in a `finally` block even when
 regression verification fails.
 
-## Transitional Python simple operations UI
+## Simple operations UI
 
 ```bash
-.venv/bin/python ui.py
+dotnet run --file ui.cs
 ```
 
 Open **http://127.0.0.1:8037**:

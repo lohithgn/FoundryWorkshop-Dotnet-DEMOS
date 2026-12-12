@@ -5,10 +5,9 @@ The agent discovers a tool through **Foundry Toolbox**, calls a deployed
 **Azure Function**, and explains the returned price: USD 25 per attendee,
 USD 300 total. The script prints the real tool result before the answer.
 
-> **Migration transition:** Use the .NET 10 commands below. Original Python files
-> and requirements are temporarily retained unchanged for the root runner while
-> issue #1 integrates the lab conversions. Historical live results below are from
-> the Python version and are not .NET live validation.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Historical live
+> results below are Python-era evidence and do not validate the .NET port; no .NET
+> live Azure validation is claimed.
 
 ## What runs where
 
@@ -39,8 +38,7 @@ connection string, so no storage keys are read or placed in app settings.
 The .NET 10 SDK, Azure CLI with Bicep, an interactive Azure user, model access/quota
 in **East US 2**, and resource-creation plus role-assignment permissions.
 Contributor alone cannot assign roles. Foundry Toolbox is a preview service; the
-C# app uses its native REST and MCP contracts. Python requirements are retained
-temporarily only for the staged root-runner migration.
+C# app uses its native REST and MCP contracts.
 No local Node.js is needed to run the demo; Node.js is optional for tool tests.
 
 Public endpoints, Global Standard inference, and storage incur charges and are

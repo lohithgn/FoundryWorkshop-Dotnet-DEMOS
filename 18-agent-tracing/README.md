@@ -1,8 +1,8 @@
 # 18 · Agent tracing: find a slow tool and a failed tool
 
-> **Migration note:** The Python entry point and `requirements.txt` remain unchanged
-> temporarily for the root runner. They are transitional compatibility files; use
-> the .NET 10 file-based app below for this lab.
+> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
+> app below. Any Python-era evidence in this README is historical and does not validate
+> the .NET port.
 
 [Feature backlog](../BACKLOG.md#f018---microsoft-foundry-agent-tracing)
 
@@ -129,7 +129,7 @@ az group delete -n lab18-tracing --yes --no-wait
 ```
 
 Delete the root runner's actual resource group instead if used. Remove local
-`.azure`/`.venv` state only after recording any evidence you want to keep.
+`.azure` state only after recording any evidence you want to keep.
 
 ## Official API grounding
 

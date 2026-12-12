@@ -1,2 +1,0 @@
-azure-ai-projects[voice]==2.10.0
-azure-identity==1.26.0

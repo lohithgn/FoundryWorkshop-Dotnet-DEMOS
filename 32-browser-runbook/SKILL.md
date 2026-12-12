@@ -5,7 +5,7 @@ description: Draft a synthetic workshop registration using managed remote browse
 
 # Synthetic browser runbook — v1
 
-This file is **locally read and directly injected by demo.py**. It is not
+This file is **locally read and directly injected by demo.cs**. It is not
 automatically discovered, a centrally registered skill, or executable code.
 
 Use only the supplied managed Playwright Workspace browser tools. Never use a

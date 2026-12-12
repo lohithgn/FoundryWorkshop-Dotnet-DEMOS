@@ -310,7 +310,8 @@ public static class PolishFineTuningDemo
                 new JsonObject { ["role"] = "user", ["content"] = question },
                 new JsonObject { ["role"] = "assistant", ["content"] = answer }),
         };
-        writer.WriteLine(PythonStyleJson(row));
+        writer.Write(PythonStyleJson(row));
+        writer.Write('\n');
     }
 
     public static JsonObject CheckManifest(string output)

@@ -74,7 +74,7 @@ dotnet run --file demo.cs -- --help
 dotnet run --file deploy_lab.cs -- --help
 ```
 
-For a live run, first deploy with the existing Python root workflow or the
+For a live run, first deploy with the shared root runner or the
 standalone C# runner (which compiles/lints Bicep, deploys, and runs the C# demo):
 
 ```bash
@@ -90,26 +90,23 @@ deploy. Live C# calls use Azure CLI user tokens for ARM
 (`https://ai.azure.com/`). These are real service requests and may incur charges.
 No live deployment or model/agent workload was run during this conversion, so
 the offline test result is not live service evidence.
-As with Python, saved `{subscription,resourceGroup,outputs}` deployment metadata
+Saved `{subscription,resourceGroup,outputs}` deployment metadata
 takes precedence over inherited endpoint/deployment environment variables.
 
-## Transitional Python prerequisites and directions
+## Prerequisites and directions
 
-This entire Python-only section—including its prerequisite notes and deployment
-examples—is transitional documentation for the shared root runner and
-`deploy_lab.py`. Azure CLI must be
+The .NET 10 SDK (10.0.300+) is required. Azure CLI must be
 signed in as a user with resource creation, role assignment,
-ARM read and Cognitive Services OpenAI User permissions. Python 3.10+ is required.
+ARM read and Cognitive Services OpenAI User permissions.
 The native agent gate additionally uses Foundry User on the project, assigned by
 the template. Both deployments need `gpt-4.1-mini` `2025-04-14` GlobalStandard
 quota: capacity 3 for the model baseline plus 5 for the agent baseline.
-`deploy_lab.py` restores dependencies, compiles/lints Bicep, tests, deploys and
+`deploy_lab.cs` runs the offline tests, compiles/lints Bicep, deploys and
 runs live evidence. Resources stay deployed for presentation.
 
-The shared root runner and `requirements.txt` remain unchanged during the
-transition. From the repository root: `python3 deploy.py --demo 38`.
+From the repository root: `dotnet run --file deploy.cs -- --demo 38`.
 From the lab folder, the standalone alternative is
-`python3 deploy_lab.py --prefix rg-foundry`.
+`dotnet run --file deploy_lab.cs -- --prefix rg-foundry`.
 
 For manual ARM deployment only, group creation must include:
 
@@ -130,7 +127,7 @@ The root runner recognizes `endpoint` → `AZURE_OPENAI_ENDPOINT` and
 `accountResourceId`, `projectEndpoint` and `agentDeployment` from its own ignored
 root-shaped `{subscription,resourceGroup,outputs}` `.azure/deployment.json`.
 Recorded outputs take precedence over inherited environment values.
-All authentication is Entra (`AzureCliCredential`); no keys are provisioned or
+All authentication is Entra (Azure CLI user tokens); no keys are provisioned or
 printed. `.azure` contains deployment metadata and sanitized live evidence only.
 Each replay makes paid model/agent requests; rejected requests may also incur
 usage charges. Capacity is a throughput allocation, not prepaid PTUs or a
@@ -138,7 +135,7 @@ spending cap. Public networking and GlobalStandard cross-region processing are
 workshop simplifications. Removing temporary agents does not delete infrastructure.
 
 ```bash
-.venv/bin/python -m unittest -v
+dotnet run --file test_demo.cs
 az group delete --name rg-foundry-native-guardrails-demo --yes --no-wait
 ```
 

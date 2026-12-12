@@ -11,8 +11,7 @@ and expired deadline demonstrate explicit bounded failure.
 Requires the .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
 creation/role-assignment permissions, and `gpt-4.1-mini` quota.
 
-`demo.py`, `test_demo.py`, and `requirements.txt` remain unchanged as transitional
-compatibility files for the existing Python runner. Use the C# file-based apps below.
+Use the .NET 10 file-based C# apps below.
 
 Run the following from this lab directory. The template deploys version
 `2025-04-14` with GlobalStandard capacity 10 and grants the presenter Cognitive
@@ -83,7 +82,7 @@ az bicep lint --file infra/main.bicep
 ```
 
 These compile, help, reject-invalid-input, and offline test commands do not call
-Azure. The Python entry points/dependencies are transitional and retained unchanged.
+Azure.
 Cleanup is intentionally separate and destructive: only run
 `az group delete -n "$RG" --yes` when you explicitly want to delete the deployed lab resources.
 

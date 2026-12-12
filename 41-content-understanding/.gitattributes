@@ -1,0 +1,4 @@
+# Preserve deterministic fixture bytes in Windows checkouts.
+assets/*.pdf binary
+assets/*.wav binary
+assets/*.txt text eol=lf

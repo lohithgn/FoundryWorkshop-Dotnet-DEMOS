@@ -34,9 +34,7 @@ concurrent writes to the same Foundry account.
 .NET 10 SDK, Azure CLI, `az login`, `gpt-4.1-mini` quota, Agent Service and Agent
 Applications preview availability in the selected region. The caller needs:
 
-`demo.py` and `test_demo.py` plus `requirements.txt` remain unchanged and are
-transitional compatibility files for the existing Python runner; use `demo.cs`
-and `test_demo.cs` for this .NET 10 implementation.
+Use `demo.cs` and `test_demo.cs` (.NET 10 file-based C# apps) for this lab.
 
 - **Foundry User** (`53ca6127-db72-4b80-b1b0-d745d6d5456d`) at the account scope
   (assigned by Bicep) for creating agent

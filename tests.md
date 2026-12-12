@@ -11,6 +11,93 @@ The documentation review on 2026-11-03 reconciled existing evidence; it did not
 redeploy resources or repeat paid live tests. The later recovery checks below
 include new live executions and supersede older results for those runs.
 
+## Final .NET cutover, 2026-12-12
+
+- **Main integrated:** all lab PRs (#6, #7, #10, #12, #13, #14, #15) are merged;
+  lab-folder content from those PRs is retained. Runner-command conflicts in
+  labs 38-46 were resolved by keeping the lab README and adding the shared
+  `dotnet run --file deploy.cs -- --demo N` invocation.
+- **Python removed:** every tracked `.py` file had a C# counterpart; all 142
+  `.py` files, 49 `requirements*.txt` files and lab 36's Python-only
+  `runtime/Dockerfile` were removed. Lab 36's hosted runtime is packaged by
+  the existing `runtime/Dockerfile.net10`. Active Python instructions were
+  replaced; Python-era results below stay labeled as historical evidence.
+- **Repairs:** lab 9's deploy helper no longer requires `requirements.txt`;
+  lab 10's training JSONL is written with LF (Windows previously produced CRLF
+  and a different SHA-256 than the frozen manifest); lab 8's mock Responses
+  reply uses the REST `output[]` shape the app parses; labs 10 and 41 add
+  `.gitattributes` so hash-pinned fixtures keep their bytes on Windows.
+- **Offline passed (.NET SDK 10.0.405, Windows):** root `deploy.cs` and
+  `test_deploy.cs` build, 20/20 root checks and `--help` pass; every lab
+  file-app entry point builds and every lab `test_*.cs` harness passes.
+- **Live not run:** no Azure resource operations or paid workload requests.
+  No .NET live result is claimed for any lab.
+
+## Shared runner integration preparation, 2026-12-12
+
+- **Offline passed:** .NET SDK 10.0.405 built `deploy.cs` and `test_deploy.cs`;
+  all 20 root checks and the runner's `--help` smoke check passed. The added
+  fixtures cover .NET DNS/403/DeploymentNotFound diagnostics, eleven attempts
+  with ten 30-second delays, final-attempt success, nonretryable failures,
+  selected entrypoints, and lab-specific preflight ordering/output persistence.
+  Azure commands and live execution are mocked in these checks.
+- **Evaluation workflow:** ran lab 23's restore/build/offline test sequence
+  successfully. Installed and portable workflows are identical; only .NET
+  setup/commands differ from the original installed workflow. OIDC, fork guard,
+  protected environment, thresholds, report path and retention are preserved.
+- **Main integrated:** incorporated labs 0-27 from main through `5e6485f`,
+  retaining the lab implementations and resolving runner-command documentation
+  conflicts. No infrastructure or hosted-runtime packaging was changed.
+- **Cutover deferred:** root Python sources/tests remain as a compatibility
+  bridge. PRs #13, #14 and #15, the lab 36 owner's packaging resolution, and a
+  complete tracked-Python/C# inventory plus integrated offline validation must
+  land before final Python removal or a migration-complete claim.
+- **Live not run:** no Azure resource operations or paid workload requests.
+  Independent review of this focused preparation is recorded separately below;
+  final integrated review remains required after the remaining lab merges.
+
+### Independent focused repair review
+
+An independent read-only code-review agent reviewed
+`aa1d2b0d44a9ee3360a7d856097881d32c36f616` against the pre-repair branch head.
+It found no actionable correctness/parity findings in the focused root runner,
+retry/preflight regression coverage, workflow synchronization or migration-command
+documentation repairs. This was not a PR assessment or a review of the pending
+lab conversions. The remaining cutover dependencies above still apply.
+
+## Shared runner .NET migration, 2026-11-10
+
+- **Offline passed:** .NET SDK 10.0.403 compiled `deploy.cs` and
+  `test_deploy.cs`; all 16 shared regression checks passed, and the runner's
+  `--help` smoke check passed. The checks use mocked Azure CLI responses and
+  temporary lab folders; they do not require Azure credentials.
+- **Infrastructure unchanged:** no Bicep, deployment, cleanup, resource, or
+  hosted-runtime infrastructure files were changed.
+- **Live not run:** no Azure login, resource deployment/deletion, paid model
+  request, or hosted workload was attempted.
+- **Integration blocked:** the seven lab conversion issues (#2, #3, #4, #5,
+  #8, #9, and #11) have not yet been integrated into this checkout. Until their
+  C# apps land, the runner's all-lab file-app validation and final full offline
+  regression pass cannot be completed. The evaluation workflow now uses the
+  lab 23 file-app commands and cannot run until issue #5 supplies those files.
+- **Packaging blocker:** lab 36's unchanged `runtime/Dockerfile` is based on
+  `python:3.12-slim` and starts `agent.py`. Running its converted hosted agent
+  requires maintainer authorization for a packaging exception to the
+  unchanged-infrastructure constraint. The migration is not complete while
+  that Python runtime remains.
+- **Review and merge pending:** an independent review of the final integrated
+  commit and human readiness/approval/merge actions remain required.
+
+### Independent review handoff
+
+An independent read-only code-review agent reviewed commit
+`8b4f8ef3ce511f585c0f62f9ac733a9a653cb6e1`. Its first-pass stale README
+invocations were changed to the .NET runner, then the review was repeated on
+that commit. The re-review found no other actionable issues and confirmed the
+documented lab-integration blocker. This is not a review of the eventual
+post-integration commit; request another independent review after rebasing all
+seven lab conversions.
+
 ## Recovery verification, 2026-11-09
 
 - **Lab 0:** both comparison models returned the reference answer of 11;

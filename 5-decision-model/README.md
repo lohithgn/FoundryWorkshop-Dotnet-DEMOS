@@ -5,10 +5,9 @@ A 2-minute terminal demo: route three toy support tickets to **billing**,
 typed Decision API, not a chat model pretending to return a classification.
 The script prints the selected team, expected team, latency, and toy accuracy.
 
-> **Migration transition:** Use the .NET 10 commands below. Original Python files
-> and requirements are temporarily retained unchanged for the root runner while
-> issue #1 integrates the lab conversions. Historical live results below are from
-> the Python version and are not .NET live validation.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Historical live
+> results below are Python-era evidence and do not validate the .NET port; no .NET
+> live Azure validation is claimed.
 
 ## Deploy
 

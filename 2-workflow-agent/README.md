@@ -8,9 +8,7 @@ A 3-minute terminal demo: a **writer** drafts a workshop invitation, then an
 Microsoft Agent Framework runs the sequential workflow locally; Microsoft Foundry
 runs the model inference. This is not a portal-authored or hosted workflow.
 
-> **Migration transition:** Use the .NET 10 commands below. Original Python files
-> and requirements are temporarily retained unchanged for the root runner while
-> issue #1 integrates the lab conversions; they are not the current lab commands.
+> **Migration status:** .NET 10 file-based C# is the lab workflow.
 
 ## Infrastructure and prerequisites
 

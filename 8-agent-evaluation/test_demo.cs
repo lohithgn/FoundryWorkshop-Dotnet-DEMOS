@@ -76,7 +76,7 @@ Check(requests[0].Body!.Contains("builtin.coherence") && requests[1].Body!.Conta
 var agentCalls = new List<(string Method, string Path, string? Body)>();
 var agentReplies = new Queue<string>([
     """{"name":"workshop-agent","version":"1"}""",
-    """{"id":"stored-1","status":"completed","output_text":"A concise answer."}"""
+    """{"id":"stored-1","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"A concise answer."}]}]}"""
 ]);
 using (var agentHttp = new HttpClient(new MockHandler(request =>
 {

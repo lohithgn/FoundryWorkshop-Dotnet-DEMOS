@@ -5,9 +5,7 @@ for Hate, SelfHarm, Sexual, and Violence, and apply an explicit ALLOW/BLOCK poli
 This is a standalone Content Safety resource, a capability available within the
 Foundry ecosystem, not the model's built-in inference content filter.
 
-> **Migration transition:** Use the .NET 10 commands below. Original Python files
-> and requirements are temporarily retained unchanged for the root runner while
-> issue #1 integrates the lab conversions; they are not the current lab commands.
+> **Migration status:** .NET 10 file-based C# is the lab workflow.
 
 ## Deploy
 

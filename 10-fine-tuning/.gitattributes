@@ -1,0 +1,3 @@
+# Experiment inputs and evidence are SHA-256 pinned; keep LF bytes in Windows checkouts.
+polish_*.json text eol=lf
+polish-results/** text eol=lf
