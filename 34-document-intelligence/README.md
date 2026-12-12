@@ -1,5 +1,34 @@
 # Lab 34: A Foundry agent uses Document Intelligence
 
+## .NET 10 file-based app
+
+Run these commands from this lab directory (.NET 10 SDK, Node.js 22+ for the
+offline extraction-tool tests, and Azure CLI for live authentication):
+
+```bash
+dotnet restore demo.cs
+dotnet build demo.cs
+dotnet restore test_demo.cs
+dotnet build test_demo.cs
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs -- --help
+```
+
+After deploying the unchanged infrastructure and signing in with `az login`,
+`dotnet run --file demo.cs` sets up the persistent agent and connection and runs
+the paid quality gate. `dotnet run --file demo.cs -- --ask-only --repetitions 1`
+reuses the existing agent/connection. Configuration, ARM/Foundry token audiences,
+PDF evidence gates and `.azure/quality-report.json` match the Python demo.
+The C# app calls native Foundry/ARM REST APIs; extraction still runs in the
+unchanged Azure Function using real Document Intelligence, not local simulation.
+No live Azure validation was performed for this migration.
+
+The Python files, requirements and Python commands below remain **transitional
+compatibility** for staged root-runner integration; they are not needed to run
+the .NET app. Node.js tooling and infrastructure are unchanged.
+Lab-local Git attributes preserve the original PDF bytes on Windows; line-ending
+conversion would invalidate their cross-reference offsets and reproducibility.
+
 ## What you build
 
 A **persistent prompt agent**, `document-intelligence-agent`, in the new Microsoft

@@ -1,5 +1,83 @@
 # 32 — Browser runbook: draft, approve, verify
 
+## Native .NET 10 entry point
+
+`demo.cs` is the primary C# file app, pinned to `Azure.Identity` **1.17.0**.
+It uses native REST plus MCP Streamable HTTP (JSON or SSE responses) against an
+ephemeral Foundry Toolbox containing **`type: "browser_automation"`** and the
+existing project connection. The model's host-restricted function calls execute
+in a **real managed remote browser session**, never a local browser/simulation.
+No Python wrapper, project/solution file, or cross-lab include is used.
+`demo.py`, its requirements/tests, and the shared Python deployment runner remain
+**transitional compatibility paths**, unchanged. Python commands later in this
+README describe that transitional path; use the C# commands below for execution.
+
+From this folder:
+
+```powershell
+dotnet --list-sdks
+dotnet restore .\demo.cs -p:TargetFramework=net10.0
+dotnet build .\demo.cs --framework net10.0 --no-restore
+dotnet run --file .\demo.cs --framework net10.0 -- --help
+dotnet restore .\test_demo.cs -p:TargetFramework=net10.0
+dotnet build .\test_demo.cs --framework net10.0 --no-restore
+dotnet run --file .\test_demo.cs --framework net10.0
+node --test .\fixture\test.js
+# Configuration only: no authentication, network, or existing resources:
+dotnet run --file .\demo.cs --framework net10.0 -- --preflight --connection browser-workspace
+# Live checks / drafting require the manually configured native connection:
+dotnet run --file .\demo.cs --framework net10.0 -- --verify-services
+dotnet run --file .\demo.cs --framework net10.0
+# Use only the exact values printed by that draft (never guess or auto-approve):
+dotnet run --file .\demo.cs --framework net10.0 -- --run-id <printed-run-id> --approve-action <printed-sha256>
+# Or delete that run without creating a browser session:
+dotnet run --file .\demo.cs --framework net10.0 -- --run-id <printed-run-id> --cleanup
+```
+
+When SDK 11 is the default, explicitly use SDK 10 for each command by replacing
+`dotnet` with `dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll'`
+(substitute the actual installed SDK 10 path). Both files declare
+`TargetFramework=net10.0`; the executable offline test harness asserts .NET 10.
+It is a file app, not a `dotnet test` project. `--help`, configuration preflight,
+and malformed arguments cannot authenticate or contact services; malformed
+arguments return **2**, including malformed run IDs/digests and conflicting flags.
+CLI/env/deployment-output precedence matches Python, including
+`BROWSER_AUTOMATION_CONNECTION_NAME` as the connection-ID alternative.
+
+`SKILL.md` is read locally by the C# host and injected into Responses instructions.
+The host validates native tool schemas, overwrites browserSessionId with the
+session it created, limits draft navigation/selectors/fields, verifies actual
+snapshots **and** server state, and never retries Submit. Approval remains a
+separate exact-action CLI invocation. A pending capability is atomically claimed;
+failed cleanup retains a cleanup-only capability. Session close, MCP termination,
+and toolbox deletion are attempted even after failure. Protect `.azure` with
+user-only filesystem permissions (Windows inherits directory ACLs); its control
+capabilities must not be shared or committed.
+
+The C# offline harness `#:include`s only this lab's production file. Fake HTTP/MCP
+boundaries test real production REST JSON, SSE parsing, MCP session headers and
+browser IDs, fail-closed schemas/errors, default draft-only behavior, exact
+approval, receipt verification, replay refusal, ambiguous submission without
+retry, and cleanup-only recovery. Digest compatibility is checked against the
+unchanged Node fixture. These offline fakes are **tests only**, not a runtime
+fallback. No Azure operations or deployments were performed.
+
+The native REST contract was checked against
+[Python SDK 2.7.0 operations](https://github.com/Azure/azure-sdk-for-python/blob/azure-ai-projects_2.7.0/sdk/ai/azure-ai-projects/azure/ai/projects/operations/_operations.py)
+and model definitions: `POST /toolboxes/{name}/versions?api-version=v1`, native
+`browser_automation.connection.project_connection_id`, then
+`/toolboxes/{name}/versions/{version}/mcp?api-version=v1`, and
+`/openai/v1/responses`. Foundry/Toolbox/Responses use
+`https://ai.azure.com/.default`; fixture control requests receive **no** Foundry
+Bearer token. Redirect following is disabled.
+
+**Actual native blockers remain:** a supported region/model and quota, deployed
+controlled fixture/Playwright Workspace, project-managed-identity RBAC, a manually
+created Browser Automation project connection, and remote MCP preview access.
+`--preflight` checks configuration only. `--verify-services` is a live
+fixture/connection/toolbox-schema check (no browser/model), not a deployment
+automation or proof of browser execution.
+
 A reusable skill guides an ephemeral, locally orchestrated agent through a
 **real managed remote browser**. `SKILL.md` is read locally and directly injected
 into the Foundry Responses request; it is **not** automatically discovered or

@@ -3,6 +3,10 @@
 A standalone Foundry lab: reuse a version-pinned **instructional skill**, execute
 Python in **native Code Interpreter's cloud sandbox**, and download a real report
 and PNG chart. No local analysis or fabricated-artifact fallback exists.
+The primary local harness is now the **.NET 10 C# file app `demo.cs`**. Cloud
+Python execution remains native Code Interpreter, not a local Python wrapper.
+`demo.py`, `test_demo.py` and `requirements.txt` are untouched **transitional
+Python** entry points.
 
 ## What happens
 
@@ -44,7 +48,7 @@ native tool. No local subprocess execution, Toolbox, MCP, or hosted agent is use
 
 ## Prerequisites and preview caveats
 
-- Python 3.10+, Azure CLI/Bicep, and `az login` as an interactive user.
+- .NET 10 SDK, Azure CLI/Bicep, and `az login` as an interactive user.
 - Resource deployment and role-assignment permissions; the template assigns
   Foundry User (formerly Azure AI User) to that user at account scope.
 - GPT-4.1-mini `2025-04-14` GlobalStandard quota/availability in the selected
@@ -54,7 +58,20 @@ native tool. No local subprocess execution, Toolbox, MCP, or hosted agent is use
   your Foundry project/region/model. SDK method availability alone does not
   establish service support. `allow_preview=True` enables preview headers.
 
-The installed SDK types/signatures were checked with `azure-ai-projects==2.7.0`
+The C# file app pins `Azure.Identity` 1.17.1 for `AzureCliCredential` and uses
+native REST for Skills, agent versions and the project OpenAI-compatible API.
+Routes, preview header and request shapes were checked against the pinned
+[Projects 2.7.0 generated builders](https://github.com/Azure/azure-sdk-for-python/blob/azure-ai-projects_2.7.0/sdk/ai/azure-ai-projects/azure/ai/projects/operations/_operations.py),
+[preview header implementation](https://github.com/Azure/azure-sdk-for-python/blob/azure-ai-projects_2.7.0/sdk/ai/azure-ai-projects/azure/ai/projects/models/_patch.py)
+and [OpenAI 3.35.1 resources](https://github.com/openai/openai-python/tree/v3.35.1/src/openai/resources).
+Skill ZIP upload is multipart `files` POST `/skills/{name}/versions?api-version=v1`;
+download is GET `/skills/{name}/versions/{version}/content?api-version=v1`.
+Both carry `Foundry-Features: Skills=V1Preview`. Agent definitions use
+`/agents/{name}/versions?api-version=v1`. Files, containers, Responses with
+`agent_reference`, and cited container-file content use the project's
+`/openai/v1` prefix. There is no cross-lab include or Python process.
+
+The transitional Python SDK types/signatures were checked with `azure-ai-projects==2.7.0`
 and its transitive `openai==3.35.1` in offline validation. The Projects dependency
 owns the compatible OpenAI range; do not independently install an incompatible
 OpenAI major version. Some current Learn examples use auto-created containers;
@@ -82,7 +99,7 @@ deletion support.
 
 ## Deploy and run
 
-From the repository root:
+The unchanged root deployment runner remains transitional Python:
 
 ```bash
 az login
@@ -109,17 +126,39 @@ export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab30 --q
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.deployment.value -o tsv)
 ```
 
-Then install dependencies and run from this folder. For an existing deployment,
+Then restore, build and run the C# file apps from this folder. For an existing deployment,
 set the two environment variables to its project endpoint and deployment name
 instead:
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
-python demo.py --save-artifacts
+dotnet --list-sdks
+dotnet restore demo.cs
+dotnet build demo.cs --framework net10.0
+dotnet restore test_demo.cs
+dotnet build test_demo.cs --framework net10.0
+dotnet run --file test_demo.cs --framework net10.0
+dotnet run --file demo.cs --framework net10.0 -- --help
+# Live, paid inference/sandbox only after deliberate login/deployment:
+dotnet run --file demo.cs --framework net10.0
+dotnet run --file demo.cs --framework net10.0 -- --save-artifacts
 ```
+
+No `.csproj` or solution is needed; both files explicitly target `net10.0`.
+The offline harness uses `#:include demo.cs` to exercise production code.
+On machines defaulting to SDK 11, an explicit SDK 10 invocation works, for example:
+
+```powershell
+dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' build demo.cs
+dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file test_demo.cs
+dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file demo.cs -- --help
+```
+
+`--project-endpoint` and `--deployment` override the environment defaults above.
+Help and malformed arguments never construct a credential or make network calls.
+Malformed arguments exit 2; service, validation and cleanup-only failures exit 1.
+The Entra scope is `https://ai.azure.com/.default`, never key authentication.
+For the transitional Python harness only, use a virtual environment,
+`python -m pip install -r requirements.txt`, then `python demo.py`.
 
 Default: verified downloads remain in memory and are discarded at exit.
 `--save-artifacts` retains **only verified user artifacts** in this lab's
@@ -170,16 +209,19 @@ Optionally remove locally saved user artifacts with
 From this folder:
 
 ```bash
-.venv/bin/python -m unittest discover -s . -p test_demo.py -v
+dotnet run --file test_demo.cs --framework net10.0
 az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep lint --file infra/main.bicep
 ```
 
-Tests exercise real SDK response/tool/citation shapes at mocked network
+Tests exercise production REST request and response/tool/citation shapes at mocked network
 boundaries: pinned skill roundtrip, happy path, independent fixture oracle,
 missing/failed tool evidence, malformed/foreign citations, downloaded content,
 optional persistence, creation failures, cleanup failures, unique names, CLI
-timeouts/Entra/preview configuration, and API signatures. They make no paid calls.
+argument validation, native REST routes, preview headers and retry classification.
+They make no paid calls and never obtain an Entra token. Locally generated PNGs
+exist only as offline validator fixtures; live artifacts are always downloaded
+from the native container.
 
 ## Official references
 

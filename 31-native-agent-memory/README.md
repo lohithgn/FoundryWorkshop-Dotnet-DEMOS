@@ -1,5 +1,62 @@
 # 31 - Native Foundry agent memory
 
+## Native .NET 10 entry point
+
+`demo.cs` is the primary, genuine C# file app, pinned to `Azure.Identity` **1.17.0**.
+It calls the same native Foundry REST contract directly with `HttpClient`; no
+Python process, project/solution file, local memory substitute, or cross-lab include
+is involved. `demo.py`, its requirements/tests, and the shared Python deployment
+runner remain **transitional compatibility paths**, unchanged. Python commands
+below document that transitional path; use the C# commands here for this lab.
+
+From this folder (Azure CLI sessions and configuration are the same as below):
+
+```powershell
+dotnet --list-sdks
+dotnet restore .\demo.cs -p:TargetFramework=net10.0
+dotnet build .\demo.cs --framework net10.0 --no-restore
+dotnet run --file .\demo.cs --framework net10.0 -- --help
+dotnet restore .\test_demo.cs -p:TargetFramework=net10.0
+dotnet build .\test_demo.cs --framework net10.0 --no-restore
+dotnet run --file .\test_demo.cs --framework net10.0
+# Authentication-only, intentionally live CLI/Graph (no Foundry):
+dotnet run --file .\demo.cs --framework net10.0 -- --preflight
+# Live native memory demonstration, only after configuring existing resources:
+dotnet run --file .\demo.cs --framework net10.0
+```
+
+If a newer SDK is the default, select the installed .NET 10 SDK explicitly for
+**each** command: replace `dotnet` with
+`dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll'` (use the actual SDK 10
+path from `--list-sdks`). Both files declare `TargetFramework=net10.0`;
+the offline harness also asserts that it runs on .NET 10. Tests are executable
+file apps, not `dotnet test` projects. `--help` and malformed arguments are
+handled before authentication/live calls; malformed arguments return **2**.
+The memory `--preflight` is deliberately *not* an offline check: it authenticates
+both existing real users via Graph and rejects missing/duplicate sessions.
+
+The C# harness `#:include`s only this lab's production `demo.cs`. An in-memory
+HTTP handler exercises production native store creation, update polling, scope
+search, five independent agent conversations, forgetting/item enumeration,
+wrong scopes/leaked codes, failures, and reverse-order cleanup. It is not a
+replacement for live verification. Requests use `api-version=v1`,
+`Foundry-Features: MemoryStores=V1Preview`, and the
+`https://ai.azure.com/.default` audience. Graph uses a separate CLI token for
+`https://graph.microsoft.com/` in each real user's isolated CLI cache.
+The source contract was checked against the
+[pinned Python SDK 2.7.0 generated operations](https://github.com/Azure/azure-sdk-for-python/blob/azure-ai-projects_2.7.0/sdk/ai/azure-ai-projects/azure/ai/projects/operations/_operations.py)
+and its `_patch_memories.py` / `_patch.py`: create is `POST /memory_stores`,
+polling is `GET /memory_stores/{name}/updates/{id}`, and scoped item enumeration
+is **POST** `/memory_stores/{name}/items:list` with a `scope` JSON body.
+Agent inference uses `/openai/v1/responses` with `agent_reference`; no previous
+history or response ID is passed.
+
+**Native blockers:** two real Graph-delegated logins in one tenant, presenter
+Foundry RBAC, project-managed-identity model access, supported memory preview,
+and compatible chat/embedding deployments/quota are still required. Offline
+builds/tests do not establish any of these. No Azure operations or deployments
+were performed for C# validation.
+
 Persist a preference from one conversation, recall it in a **fresh independent
 conversation without its history**, isolate two real authenticated users, and
 delete one user's memory without deleting the other's.
