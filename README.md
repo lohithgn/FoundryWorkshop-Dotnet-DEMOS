@@ -54,6 +54,10 @@ dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 20 --de
 
 `--demo` accepts a demo number or exact folder name and can be repeated. Selected
 demos run in numeric order; prerequisites for unselected demos are not required.
+During the staged conversion, selected labs must have both `demo.cs` and
+`test_demo.cs`; missing C# entrypoints fail before Azure commands. The root
+Python runner and tests remain only as a temporary compatibility bridge until
+all lab conversions are integrated and the final Python inventory is verified.
 Lab 0 submits a real asynchronous batch and polls for up to two minutes. If it
 is still pending, the runner exits nonzero, preserving the job ID for resumption;
 follow [lab 0's instructions](./0-model-basics/README.md) rather than submitting
@@ -176,9 +180,10 @@ updates. Tag values must retain the exact casing shown above.
 The script:
 
 1. Discovers every immediate demo folder containing `infra/main.bicep` and
-   rejects any lab missing its `demo.cs` or `test_demo.cs` entrypoint.
-2. Compiles/lints Bicep and runs each lab's `test_*.cs` file app before making
-   Azure changes.
+   applies the selectors, and rejects any selected lab missing its `demo.cs`
+   or `test_demo.cs` entrypoint.
+2. Compiles/lints Bicep, builds each selected `demo.cs`, and runs each lab's
+   `test_*.cs` file app before making Azure changes.
 3. Registers the resource providers referenced by the compiled templates and creates a dedicated resource group
    named `<prefix>-<demo-folder-without-number-prefix>-demo` for each demo.
 4. Deploys the existing template, passing `principalId` and `location`.

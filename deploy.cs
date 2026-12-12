@@ -1,4 +1,5 @@
 #!/usr/bin/env dotnet
+#:property TargetFramework=net10.0
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -328,15 +329,15 @@ internal static class DeployRunner
 
     internal static bool IsDnsFailure(string output)
     {
-        var serviceError = output.Contains("openai.APIConnectionError:", StringComparison.Ordinal) ||
-                           output.Contains("azure.core.exceptions.ServiceRequestError:", StringComparison.Ordinal);
-        return serviceError && new[]
+        // Some file apps print only Exception.Message, without the .NET type name.
+        return new[]
         {
-            "[Errno 8] nodename nor servname provided, or not known",
-            "[Errno -2] Name or service not known",
-            "[Errno -3] Temporary failure in name resolution",
-            "[Errno 11001] getaddrinfo failed",
-        }.Any(output.Contains);
+            "nodename nor servname provided, or not known",
+            "Name or service not known",
+            "Temporary failure in name resolution",
+            "getaddrinfo failed",
+            "No such host is known",
+        }.Any(message => output.Contains(message, StringComparison.OrdinalIgnoreCase));
     }
 
     internal static bool IsPropagatingFailure(string output) =>
@@ -345,7 +346,15 @@ internal static class DeployRunner
          (output.Contains("(PermissionDenied)", StringComparison.Ordinal) ||
           output.Contains("(Forbidden)", StringComparison.Ordinal))) ||
         (output.Contains("openai.NotFoundError: Error code: 404", StringComparison.Ordinal) &&
-         output.Contains("DeploymentNotFound", StringComparison.Ordinal));
+         output.Contains("DeploymentNotFound", StringComparison.Ordinal)) ||
+        HasHttpStatus(output, 403) ||
+        (HasHttpStatus(output, 404) && output.Contains("DeploymentNotFound", StringComparison.Ordinal));
+
+    private static bool HasHttpStatus(string output, int status) =>
+        Regex.IsMatch(output,
+            $@"\b(?:HTTP(?:/\d(?:\.\d)?)?|Status(?:\s+code)?\s*:?)\s*{status}\b|" +
+            $@"\b(?:returned|failed(?:\s+with)?|status code does not indicate success:)\s*[(:]?\s*{status}\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     internal delegate string CommandInvoker(
         IReadOnlyList<string> command,
@@ -364,8 +373,8 @@ internal static class DeployRunner
         try
         {
             var discovered = Discover(root);
-            ValidateEntrypoints(discovered);
             demos = SelectDemos(discovered, options.Demos);
+            ValidateEntrypoints(demos);
         }
         catch (InvalidOperationException error)
         {
@@ -444,6 +453,8 @@ internal static class DeployRunner
 
             execute(["az", "bicep", "lint", "--file", Path.Combine(demo.FullName, "infra/main.bicep")],
                 root, false, null);
+            execute(["dotnet", "build", Path.Combine(demo.FullName, "demo.cs")],
+                demo.FullName, false, null);
             foreach (var test in Directory.GetFiles(demo.FullName, "test_*.cs", SearchOption.TopDirectoryOnly)
                          .OrderBy(path => path, StringComparer.Ordinal))
             {

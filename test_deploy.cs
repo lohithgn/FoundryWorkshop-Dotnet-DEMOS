@@ -1,4 +1,5 @@
 #!/usr/bin/env dotnet
+#:property TargetFramework=net10.0
 #:property DefineConstants=RUNNER_TESTS
 #:include deploy.cs
 
@@ -55,6 +56,18 @@ void Throws<T>(Action action, string messageFragment) where T : Exception
     }
 
     throw new InvalidOperationException($"Expected {typeof(T).Name} containing '{messageFragment}'.");
+}
+
+DirectoryInfo CreateLab(string temporaryRoot, string name)
+{
+    var demo = Directory.CreateDirectory(Path.Combine(temporaryRoot, name));
+    Directory.CreateDirectory(Path.Combine(demo.FullName, "infra"));
+    foreach (var file in new[] { "infra/main.bicep", "demo.cs", "test_demo.cs" })
+    {
+        File.WriteAllText(Path.Combine(demo.FullName, file), string.Empty);
+    }
+
+    return demo;
 }
 
 Check("security tag values", () =>
@@ -122,7 +135,9 @@ Check("manual resource group commands have security tags", () =>
 {
     foreach (var demo in DeployRunner.Discover(root))
     {
-        var readme = File.ReadAllText(Path.Combine(demo.FullName, "README.md"));
+        var readme = File.ReadAllText(Path.Combine(demo.FullName, "README.md"))
+            .Replace("\\\r\n", " ", StringComparison.Ordinal)
+            .Replace("\\\n", " ", StringComparison.Ordinal);
         var commands = Regex.Matches(readme, @"(?m)^az group create[^\n]*");
         Assert(commands.Count > 0, $"{demo.Name} has no documented group command.");
         foreach (Match command in commands)
@@ -303,15 +318,49 @@ Check("region validation rejects unsupported locations before deployment", () =>
 
 Check("live retry classification remains bounded to transient Azure and DNS errors", () =>
 {
-    Assert(DeployRunner.IsDnsFailure(
-        "openai.APIConnectionError: [Errno -3] Temporary failure in name resolution"), "DNS failure not recognized");
-    Assert(DeployRunner.IsPropagatingFailure(
-        "openai.PermissionDeniedError: Error code: 403"), "permission failure not recognized");
-    Assert(DeployRunner.IsPropagatingFailure(
-        "openai.NotFoundError: Error code: 404 DeploymentNotFound"), "deployment failure not recognized");
-    Assert(!DeployRunner.IsDnsFailure(
-        "openai.APIConnectionError: [SSL: CERTIFICATE_VERIFY_FAILED]"), "non-DNS connection error classified as DNS");
-    Assert(!DeployRunner.IsPropagatingFailure("Invalid input"), "ordinary error classified as retryable");
+    foreach (var diagnostic in new[]
+    {
+        "openai.APIConnectionError: [Errno -3] Temporary failure in name resolution",
+        "ERROR: HttpRequestException: No such host is known. (account.openai.azure.com:443)",
+        "ERROR: Name or service not known (account.openai.azure.com:443)",
+        "System.Net.Http.HttpRequestException: Resource temporarily unavailable\nSystem.Net.Sockets.SocketException (00000001, 8): nodename nor servname provided, or not known",
+    })
+    {
+        Assert(DeployRunner.IsDnsFailure(diagnostic), $"DNS failure not recognized: {diagnostic}");
+    }
+
+    foreach (var diagnostic in new[]
+    {
+        "openai.PermissionDeniedError: Error code: 403",
+        "openai.NotFoundError: Error code: 404 DeploymentNotFound",
+        "ERROR: HttpRequestException: HTTP 403 Forbidden: denied",
+        "Azure.RequestFailedException: Access denied.\nStatus: 403 (Forbidden)\nErrorCode: PermissionDenied",
+        "System.ClientModel.ClientResultException: Service request failed.\nStatus: 403 (Forbidden)",
+        "ERROR: Azure OpenAI returned 403: denied",
+        "FAIL: RuntimeError: Foundry REST request failed (403): denied",
+        "ERROR: Response status code does not indicate success: 403 (Forbidden).",
+        "ERROR: HTTP 404 Not Found: {\"error\":{\"code\":\"DeploymentNotFound\"}}",
+        "Azure.RequestFailedException: Not found.\nStatus: 404 (Not Found)\nErrorCode: DeploymentNotFound",
+    })
+    {
+        Assert(DeployRunner.IsPropagatingFailure(diagnostic), $"propagation failure not recognized: {diagnostic}");
+    }
+
+    foreach (var diagnostic in new[]
+    {
+        "openai.APIConnectionError: [SSL: CERTIFICATE_VERIFY_FAILED]",
+        "ERROR: HttpRequestException: The SSL connection could not be established",
+        "ERROR: TaskCanceledException: The request timed out",
+        "Invalid input",
+        "ERROR: HTTP 401 Unauthorized",
+        "ERROR: HTTP 404 Not Found: ResourceNotFound",
+        "ERROR: HTTP 500: DeploymentNotFound",
+        "ERROR: request 403123 failed",
+    })
+    {
+        Assert(!DeployRunner.IsDnsFailure(diagnostic), $"non-DNS error classified as DNS: {diagnostic}");
+        Assert(!DeployRunner.IsPropagatingFailure(diagnostic), $"ordinary error classified as retryable: {diagnostic}");
+    }
 });
 
 Check("live retries log each attempt, stop after eleven, and do not retry unrelated errors", () =>
@@ -324,7 +373,7 @@ Check("live retries log each attempt, stop after eleven, and do not retry unrela
     var sleeps = 0;
     var responses = new Queue<(int ExitCode, string Output)>(
     [
-        (1, "openai.PermissionDeniedError: Error code: 403"),
+        (1, "ERROR: HttpRequestException: HTTP 403 Forbidden"),
         (0, "Answer: Hello"),
     ]);
     DeployRunner.RunLive(
@@ -350,11 +399,40 @@ Check("live retries log each attempt, stop after eleven, and do not retry unrela
         (_, _, _) =>
         {
             attempts++;
-            return (1, "azure.core.exceptions.ServiceRequestError: [Errno -3] Temporary failure in name resolution");
+            return (1, "ERROR: Name or service not known (account.openai.azure.com:443)");
         },
         _ => sleeps++), "DNS resolution failed");
     Equal(11, attempts, "DNS retry attempt bound");
     Equal(10, sleeps, "DNS retry delay bound");
+    Assert(File.ReadAllText(Path.Combine(demoPath, ".azure", "demo.log"))
+        .Contains("--- Attempt 11 ---", StringComparison.Ordinal), "last failed attempt not logged");
+
+    foreach (var diagnostic in new[]
+    {
+        "Azure.RequestFailedException: denied\nStatus: 403 (Forbidden)",
+        "ERROR: HTTP 404: DeploymentNotFound",
+    })
+    {
+        attempts = 0;
+        sleeps = 0;
+        Throws<InvalidOperationException>(() => DeployRunner.RunLive(
+            demo,
+            new Dictionary<string, string>(),
+            (_, _, _) => { attempts++; return (1, diagnostic); },
+            delay => { Equal(TimeSpan.FromSeconds(30), delay, "retry delay"); sleeps++; }), "failed");
+        Equal(11, attempts, "propagation retry attempt bound");
+        Equal(10, sleeps, "propagation retry delay bound");
+    }
+
+    attempts = 0;
+    sleeps = 0;
+    DeployRunner.RunLive(
+        demo,
+        new Dictionary<string, string>(),
+        (_, _, _) => (++attempts == 11 ? 0 : 1, "ERROR: HTTP 403 Forbidden"),
+        _ => sleeps++);
+    Equal(11, attempts, "last allowed attempt may succeed");
+    Equal(10, sleeps, "no delay after final success");
 
     attempts = 0;
     sleeps = 0;
@@ -389,6 +467,13 @@ Check("catalog, backlog and lab discovery stay aligned", () =>
     }
 });
 
+Check("installed evaluation workflow matches the portable lab workflow", () =>
+{
+    Equal(File.ReadAllText(Path.Combine(root, "23-evaluation-cicd", "workflow.yml")),
+        File.ReadAllText(Path.Combine(root, ".github", "workflows", "foundry-evaluation.yml")),
+        "installed/portable evaluation workflow");
+});
+
 Check("invalid selected lab fails before any Azure command", () =>
 {
     using var temporary = new TemporaryDirectory();
@@ -409,6 +494,140 @@ Check("invalid selected lab fails before any Azure command", () =>
                 return string.Empty;
             }), "exactly one demo");
     Equal(0, calls, "Azure command count");
+});
+
+Check("selection does not require unselected C# entrypoints", () =>
+{
+    using var temporary = new TemporaryDirectory();
+    CreateLab(temporary.Path, "1-example");
+    Directory.CreateDirectory(Path.Combine(temporary.Path, "31-native-agent-memory", "infra"));
+    File.WriteAllText(Path.Combine(temporary.Path, "31-native-agent-memory", "infra", "main.bicep"), string.Empty);
+    var calls = 0;
+    Throws<CommandFailureException>(() => DeployRunner.RunWorkshop(
+        DeployRunner.ParseArguments(["--demo", "1"]), temporary.Path,
+        (command, _, _, _) =>
+        {
+            calls++;
+            Assert(command.Take(3).SequenceEqual(["az", "account", "show"]), "unexpected first command");
+            throw new CommandFailureException("reached account lookup");
+        }), "reached account lookup");
+    Equal(1, calls, "selected lab reached account lookup");
+    calls = 0;
+    Throws<RunnerArgumentException>(() => DeployRunner.RunWorkshop(
+        DeployRunner.ParseArguments(["--demo", "31"]), temporary.Path,
+        (_, _, _, _) => { calls++; return string.Empty; }), "missing demo.cs");
+    Equal(0, calls, "missing selected app must fail before Azure commands");
+});
+
+Check("identity, browser, voice and content preflight failures prevent resource changes", () =>
+{
+    foreach (var name in new[]
+    {
+        "21-permission-aware-retrieval", "31-native-agent-memory", "32-browser-runbook",
+        "40-voice-agent", "41-content-understanding",
+    })
+    {
+        using var temporary = new TemporaryDirectory();
+        var demo = CreateLab(temporary.Path, name);
+        var calls = new List<IReadOnlyList<string>>();
+        var liveCalled = false;
+        string FakeRun(IReadOnlyList<string> command, string cwd, bool capture,
+            IReadOnlyDictionary<string, string>? environment)
+        {
+            calls.Add(command);
+            if (command.Take(3).SequenceEqual(["az", "account", "show"]))
+                return """{"id":"sub","name":"test","user":{"type":"user"}}""";
+            if (command.Take(3).SequenceEqual(["az", "bicep", "build"]))
+                return """{"resources":[{"type":"Microsoft.CognitiveServices/accounts"}],"parameters":{"location":{"allowedValues":["westus2"]}}}""";
+            if (command.Contains("--preflight"))
+            {
+                var testIndex = calls.FindIndex(call => call.Contains(Path.Combine(demo.FullName, "test_demo.cs")));
+                Assert(testIndex >= 0 && testIndex < calls.Count - 1, $"{name}: tests must precede preflight");
+                Equal(demo.FullName, cwd, $"{name}: preflight working directory");
+                var expected = new List<string> { "dotnet", "run", "--file", Path.Combine(demo.FullName, "demo.cs"), "--", "--preflight" };
+                if (name is "40-voice-agent" or "41-content-understanding")
+                    expected.AddRange(["--location", "westus2"]);
+                Assert(command.SequenceEqual(expected), $"{name}: preflight arguments/location forwarding");
+                throw new CommandFailureException("native preflight rejected configuration");
+            }
+            return string.Empty;
+        }
+
+        Throws<CommandFailureException>(() => DeployRunner.RunWorkshop(
+            DeployRunner.ParseArguments(["--demo", name, "--principal-id", "presenter", "--location", "westus2"]),
+            temporary.Path, FakeRun, (_, _) => liveCalled = true), "native preflight rejected");
+        Equal(1, calls.Count(command => command.Contains("--preflight")), $"{name}: preflight count");
+        Assert(!calls.Any(command => command.Take(2).SequenceEqual(["az", "group"]) ||
+                                    command.Take(2).SequenceEqual(["az", "provider"]) ||
+                                    command.Take(2).SequenceEqual(["az", "deployment"])),
+            $"{name}: resource changes after preflight failure");
+        Assert(!liveCalled, $"{name}: live app ran after preflight failure");
+    }
+});
+
+Check("automation preflights use saved deployment outputs and gate live execution", () =>
+{
+    foreach (var name in new[]
+    {
+        "42-managed-harness-tool-search", "43-agent-routines", "44-evaluation-optimizer",
+    })
+    foreach (var rejectPreflight in new[] { false, true })
+    {
+        using var temporary = new TemporaryDirectory();
+        var demo = CreateLab(temporary.Path, name);
+        var project = "https://account.services.ai.azure.com/api/projects/workshop";
+        var calls = new List<IReadOnlyList<string>>();
+        var liveCalls = 0;
+        var preflightCalls = 0;
+        void CheckOutputs(IReadOnlyDictionary<string, string>? environment)
+        {
+            Assert(environment is not null, $"{name}: no deployment environment");
+            Equal(project, environment!["FOUNDRY_PROJECT_ENDPOINT"], $"{name}: project endpoint");
+            Equal("model-from-output", environment["AZURE_OPENAI_DEPLOYMENT"], $"{name}: model");
+            using var saved = JsonDocument.Parse(File.ReadAllText(Path.Combine(demo.FullName, ".azure", "deployment.json")));
+            Equal("sub", saved.RootElement.GetProperty("subscription").GetString(), $"{name}: saved subscription");
+            Equal(project, saved.RootElement.GetProperty("outputs").GetProperty("projectEndpoint").GetProperty("value").GetString(),
+                $"{name}: outputs saved before preflight/live");
+        }
+        string FakeRun(IReadOnlyList<string> command, string cwd, bool capture,
+            IReadOnlyDictionary<string, string>? environment)
+        {
+            calls.Add(command);
+            if (command.Take(3).SequenceEqual(["az", "account", "show"]))
+                return """{"id":"sub","name":"test","user":{"type":"user"}}""";
+            if (command.Take(3).SequenceEqual(["az", "bicep", "build"]))
+                return """{"resources":[{"type":"Microsoft.CognitiveServices/accounts"}]}""";
+            if (command.Take(4).SequenceEqual(["az", "deployment", "group", "create"]))
+                return """{"endpoint":{"value":"https://example.openai.azure.com/"},"projectEndpoint":{"value":"https://account.services.ai.azure.com/api/projects/workshop"},"deployment":{"value":"model-from-output"}}""";
+            if (command.Contains("--preflight"))
+            {
+                preflightCalls++;
+                CheckOutputs(environment);
+                Equal(demo.FullName, cwd, $"{name}: preflight working directory");
+                Assert(command.SequenceEqual(new[] { "dotnet", "run", "--file", Path.Combine(demo.FullName, "demo.cs"), "--", "--preflight" }),
+                    $"{name}: preflight command");
+                var testIndex = calls.FindIndex(call => call.Contains(Path.Combine(demo.FullName, "test_demo.cs")));
+                var deploymentIndex = calls.FindIndex(call => call.Take(4).SequenceEqual(["az", "deployment", "group", "create"]));
+                Assert(testIndex >= 0 && testIndex < deploymentIndex && deploymentIndex < calls.Count - 1,
+                    $"{name}: expected tests, deployment, saved outputs, preflight order");
+                if (rejectPreflight) throw new CommandFailureException("project access denied");
+            }
+            return string.Empty;
+        }
+        void RunWorkshop() => DeployRunner.RunWorkshop(
+            DeployRunner.ParseArguments(["--demo", name, "--principal-id", "presenter"]),
+            temporary.Path, FakeRun, (_, environment) =>
+            {
+                liveCalls++;
+                Equal(1, preflightCalls, $"{name}: preflight must precede live");
+                CheckOutputs(environment);
+            });
+
+        if (rejectPreflight) Throws<CommandFailureException>(RunWorkshop, "project access denied");
+        else RunWorkshop();
+        Equal(1, preflightCalls, $"{name}: exactly one preflight");
+        Equal(rejectPreflight ? 0 : 1, liveCalls, $"{name}: live must be gated on preflight success");
+    }
 });
 
 Check("local file-app tests run before any deployment command", () =>
@@ -438,7 +657,7 @@ Check("local file-app tests run before any deployment command", () =>
             return """{"resources":[]}""";
         }
 
-        if (command.Count > 0 && command[0] == "dotnet")
+        if (command.Contains(Path.Combine(demo, "test_demo.cs")))
         {
             throw new CommandFailureException("test app failed");
         }
@@ -455,6 +674,9 @@ Check("local file-app tests run before any deployment command", () =>
     var testIndex = calls.FindIndex(command =>
         command.Any(argument => argument.EndsWith("test_demo.cs", StringComparison.Ordinal)));
     Assert(testIndex >= 0, "test file app was not run");
+    var buildIndex = calls.FindIndex(command =>
+        command.SequenceEqual(["dotnet", "build", Path.Combine(demo, "demo.cs")]));
+    Assert(buildIndex >= 0 && buildIndex < testIndex, "demo must build before offline wrapper tests");
     Assert(!calls.Any(command => command.Take(3).SequenceEqual(["az", "group", "create"])),
         "resource group created after local test failure");
     Assert(!calls.Any(command => command.Take(3).SequenceEqual(["az", "provider", "register"])),

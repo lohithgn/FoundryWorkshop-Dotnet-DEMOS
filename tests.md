@@ -11,6 +11,29 @@ The documentation review on 2026-11-03 reconciled existing evidence; it did not
 redeploy resources or repeat paid live tests. The later recovery checks below
 include new live executions and supersede older results for those runs.
 
+## Shared runner integration preparation, 2026-12-12
+
+- **Offline passed:** .NET SDK 10.0.405 built `deploy.cs` and `test_deploy.cs`;
+  all 20 root checks and the runner's `--help` smoke check passed. The added
+  fixtures cover .NET DNS/403/DeploymentNotFound diagnostics, eleven attempts
+  with ten 30-second delays, final-attempt success, nonretryable failures,
+  selected entrypoints, and lab-specific preflight ordering/output persistence.
+  Azure commands and live execution are mocked in these checks.
+- **Evaluation workflow:** ran lab 23's restore/build/offline test sequence
+  successfully. Installed and portable workflows are identical; only .NET
+  setup/commands differ from the original installed workflow. OIDC, fork guard,
+  protected environment, thresholds, report path and retention are preserved.
+- **Main integrated:** incorporated labs 0-27 from main through `5e6485f`,
+  retaining the lab implementations and resolving runner-command documentation
+  conflicts. No infrastructure or hosted-runtime packaging was changed.
+- **Cutover deferred:** root Python sources/tests remain as a compatibility
+  bridge. PRs #13, #14 and #15, the lab 36 owner's packaging resolution, and a
+  complete tracked-Python/C# inventory plus integrated offline validation must
+  land before final Python removal or a migration-complete claim.
+- **Live not run:** no Azure resource operations or paid workload requests.
+  Independent review of this focused preparation is recorded separately below;
+  final integrated review remains required after the remaining lab merges.
+
 ## Shared runner .NET migration, 2026-11-10
 
 - **Offline passed:** .NET SDK 10.0.403 compiled `deploy.cs` and
