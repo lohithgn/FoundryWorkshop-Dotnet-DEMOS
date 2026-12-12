@@ -2,7 +2,7 @@
 
 ## What this proves
 
-A custom Python agent runs in a **Foundry-hosted container**, not in the local
+A custom agent runs in a **Foundry-hosted container**, not in the local
 demo or UI process. A real GPT-5.4 mini response proposes a pricing function call;
 the container validates it, executes a read-only USD 25-per-attendee tool, and
 returns a second, schema-constrained model response. Application code checks
@@ -13,13 +13,85 @@ agent identity, and routes requests through an authenticated Invocations endpoin
 using container protocol **2.0.0**. There is no legacy application deployment or
 local workflow fallback. The sample is framework-independent custom code.
 
+## .NET 10 file-based counterpart
+
+Requires the .NET 10 SDK. The `.cs` files are independent .NET 10 file-based applications; no project,
+solution, or Python wrapper is used. The C# runtime uses the official
+`Azure.AI.AgentServer.Invocations` SDK (protocol 2.0.0), listens on port **8088**,
+requires Foundry's authenticated `x-agent-user-id` for state partitioning, forwards
+the platform call ID and client headers, and uses `DefaultAzureCredential` for
+model access. Offline regression tests exercise bounded UI and runtime body reads
+(including unknown content length), request bounds, exact tool/response schemas,
+pricing, durable session state, hashed user isolation, and session-ID validation.
+
+From this directory, the exact offline restore/build/test and safe CLI checks are:
+
+```bash
+mkdir -p .dotnet-tmp
+export TMPDIR="$PWD/.dotnet-tmp"
+trap 'rm -rf "$PWD/.dotnet-artifacts" "$PWD/.dotnet-tmp"' EXIT
+dotnet restore demo.cs
+dotnet restore deploy_lab.cs
+dotnet restore ui.cs
+dotnet restore test_demo.cs
+dotnet restore runtime/agent.cs
+dotnet build demo.cs --no-restore
+dotnet build deploy_lab.cs --no-restore
+dotnet build ui.cs --no-restore
+dotnet build test_demo.cs --no-restore
+dotnet build runtime/agent.cs --no-restore
+dotnet run --file test_demo.cs --no-restore
+dotnet run --file demo.cs -- --help
+dotnet run --file deploy_lab.cs -- --help
+dotnet run --file ui.cs -- --help
+```
+
+`dotnet run --file runtime/agent.cs` starts the authenticated server and should
+only be used inside a properly configured hosted container; it is not an offline
+test command. The C# publisher builds `runtime/Dockerfile.net10` with the **lab
+directory as build context**, so both `runtime/agent.cs` and `HostedCore.cs` are
+available. Its .NET 10 SDK stage publishes the file app without AOT; the ASP.NET
+10 runtime stage starts `agent.dll` on port 8088. The publisher creates the hosted
+version, waits for provisioning, grants its service-created identity the existing
+telemetry role, and reads back the authenticated Invocations route.
+
+The original `runtime/Dockerfile`, Python sources, and requirements remain
+unchanged for the **transitional Python compatibility path**. The C# publisher
+explicitly selects the .NET Dockerfile; it never packages or launches Python.
+No Bicep or hosting topology changes are required.
+
+To check the container locally when Docker is available:
+
+```bash
+docker build --platform linux/amd64 -f runtime/Dockerfile.net10 -t workshop-agent:net10 .
+```
+
+Compilation, offline harnesses and Linux publish checks do not prove a live
+Foundry deployment or telemetry ingestion. Those require the cloud commands
+below; do not run them for offline validation.
+
+Cloud-backed C# commands (not part of offline validation; model calls, builds, or
+resource provisioning can incur charges):
+
+```bash
+dotnet run --file deploy_lab.cs -- --infra-only
+dotnet run --file demo.cs -- --publish
+dotnet run --file demo.cs -- --live-test
+dotnet run --file ui.cs -- --port 8036
+```
+
+Unqualified `deploy_lab.cs` runs offline tests, provisions infrastructure, publishes
+the .NET image, and runs live gates. `--infra-only` skips publication and live gates.
+The demo publishes if its matching agent manifest is missing, like the transitional
+Python entry point; all non-help demo commands can incur charges.
+
 The simple UI shows the actual quote, model response IDs, function call ID,
 cloud sandbox instance, session marker/counter, and trace ID. A repeated session
 retains its filesystem state; a new session starts independently. These are two
 sessions of the same authenticated presenter, **not a two-user isolation test**.
 The live gate also requires actual ingested Azure Monitor telemetry.
 
-## Prerequisites
+## Transitional Python prerequisites
 
 - Python 3.10+, Azure CLI with Bicep, and `az login` as a user who can create
   resources and role assignments in the selected subscription.
@@ -32,7 +104,7 @@ Azure builds the Linux/AMD64 image using ACR Tasks: **local Docker is not needed
 No API keys, registry admin credentials, or user tokens are baked into the image.
 The browser never receives an Azure access token.
 
-## Deploy and test
+## Transitional Python deploy and test
 
 From this directory:
 
@@ -71,7 +143,7 @@ To publish changes to the runtime, run `.venv/bin/python demo.py --publish`
 before retesting. Publishing a version is a paid cloud build and deployment,
 not part of an ordinary UI request.
 
-## See it work
+## Transitional Python UI
 
 ```bash
 .venv/bin/python ui.py
