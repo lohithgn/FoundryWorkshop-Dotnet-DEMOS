@@ -110,11 +110,10 @@ default coherence grading threshold; the release threshold gates its pass rate.
 
 The installed
 [.github/workflows/foundry-evaluation.yml](../.github/workflows/foundry-evaluation.yml)
-remains the legacy Python workflow, owned by issue #1. The lab's [workflow.yml](./workflow.yml)
-is the updated .NET 10 sample: it retains the same fork guard, protected environment,
-OIDC permissions, triggers, strict thresholds, and always-uploaded report. The C# offline
-harness checks those contracts. The files intentionally differ until issue #1 migrates
-the shared workflow; do not treat the installed workflow as running this C# app.
+and the lab's [workflow.yml](./workflow.yml) both use .NET 10. They retain the same
+fork guard, protected environment, OIDC permissions, triggers, strict thresholds,
+and always-uploaded report. The lab C# offline harness checks those contracts;
+the root C# offline harness checks byte-for-byte workflow synchronization.
 
 The repository environment `foundry-evaluation` was configured on 2026-10-26:
 
@@ -176,8 +175,8 @@ policies, and variables. Allow Azure role/federation propagation before testing.
 
 ### Run the real GitHub gate
 
-The following commands target the installed legacy Python workflow; they are transitional
-until issue #1 updates that shared asset:
+Once this integration is merged into `main`, the following commands target the
+installed .NET workflow:
 
 From the repository root:
 
@@ -235,10 +234,9 @@ az bicep build --file infra/main.bicep --stdout > /dev/null
 The C# test harness is the current offline test command. It verifies the Foundry auth
 scope, agent/Responses/evaluation REST request shapes, result matching, failure/timeout
 gates, release regression behavior and failed-report artifact serialization using mocked
-HTTP only. It makes no cloud calls. The unchanged transitional Python test suite is not
-an active validation command: its byte-for-byte workflow parity assertion fails while
-the scoped sample uses .NET and the issue #1-owned shared workflow remains Python. That
-assertion is temporarily blocked pending issue #1's workflow integration. Root runner needs only standard
+HTTP only. It makes no cloud calls. The unchanged Python test suite remains a
+transitional reference, not the primary .NET validation command. Workflow parity
+is also checked by the root `test_deploy.cs` harness. Root runner needs only standard
 `endpoint`/`deployment`/`projectEndpoint` mappings.
 
 The transitional Python path uses the Foundry `azure-ai-projects==2.7.0` evaluation API.
