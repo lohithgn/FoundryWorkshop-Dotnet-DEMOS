@@ -34,6 +34,15 @@ include new live executions and supersede older results for those runs.
   Independent review of this focused preparation is recorded separately below;
   final integrated review remains required after the remaining lab merges.
 
+### Independent focused repair review
+
+An independent read-only code-review agent reviewed
+`aa1d2b0d44a9ee3360a7d856097881d32c36f616` against the pre-repair branch head.
+It found no actionable correctness/parity findings in the focused root runner,
+retry/preflight regression coverage, workflow synchronization or migration-command
+documentation repairs. This was not a PR assessment or a review of the pending
+lab conversions. The remaining cutover dependencies above still apply.
+
 ## Shared runner .NET migration, 2026-11-10
 
 - **Offline passed:** .NET SDK 10.0.403 compiled `deploy.cs` and
