@@ -22,7 +22,7 @@ if (ValidateArguments(args, ["--self-test", "--help", "-h", "--preflight"], ["--
     Environment.ExitCode = 2;
     return;
 }
-if (args.Contains("--self-test")) { OfflineTests(); return; }
+if (args.Contains("--self-test")) { await OfflineTests(); return; }
 if (args.Contains("--help") || args.Contains("-h"))
 {
     Console.WriteLine("Generate versioned training data, evaluate actual tool traces, and gate a native optimizer.\nUsage: dotnet run --file demo.cs -- [--preflight] [--stage all|dataset|evaluator|optimizer|holdout]");
@@ -93,6 +93,7 @@ try
         }
         catch (Exception error)
         {
+            report["status"] = "BLOCKED";
             report[reportKey + "_status"] = "BLOCKED";
             report["blockers"]!.AsArray().Add(new JsonObject { ["feature"] = reportKey,
                 ["type"] = error.GetType().Name, ["message"] = error.Message });
@@ -104,6 +105,7 @@ try
 }
 catch (Exception error)
 {
+    report["status"] = "BLOCKED";
     report["blockers"]!.AsArray().Add(new JsonObject { ["feature"] = "preflight",
         ["type"] = error.GetType().Name, ["message"] = error.Message });
 }
@@ -246,10 +248,10 @@ async Task<JsonObject> GenerateDataset(NativeProject project, JsonObject config,
 {
     var name = "catalog-qna-" + Guid.NewGuid().ToString("N")[..10];
     var body = DatasetRequest(name, config["deployment"]!.ToString());
-    var job = await project.Send(HttpMethod.Post, "evaluation_data_generation_jobs", body);
+    var job = await project.Send(HttpMethod.Post, "data_generation_jobs", body);
     report["generation_job_id"] = job["id"]?.DeepClone();
     await Save(report);
-    var completed = await Poll(project, job, "evaluation_data_generation_jobs", WaitSeconds, report, "generation_job");
+    var completed = await Poll(project, job, "data_generation_jobs", WaitSeconds, report, "generation_job");
     var outputs = completed["result"]?["outputs"]?.AsArray() ?? new JsonArray();
     var datasets = outputs.Where(o => !string.IsNullOrEmpty(o?["name"]?.ToString()) && !string.IsNullOrEmpty(o?["version"]?.ToString())).ToArray();
     if (datasets.Length != 1) throw new InvalidDataException($"Native generation did not produce one immutable dataset version: {outputs}");
@@ -271,6 +273,7 @@ async Task<JsonObject> GenerateDataset(NativeProject project, JsonObject config,
 }
 
 static JsonObject DatasetRequest(string name, string model) => new() {
+        ["scenario"] = "evaluation",
         ["name"] = name,
         ["sources"] = new JsonArray(new JsonObject { ["type"] = "prompt", ["description"] = "Synthetic pricing-only training source",
             ["prompt"] = "Synthetic workshop catalog: Atlas costs USD 25. Boreal costs USD 40." }),
@@ -309,7 +312,7 @@ async Task EvaluateTraces(JsonObject config, JsonObject report)
     var rows = new JsonArray();
     foreach (var sample in training)
     {
-        var call = await OpenAI(config["endpoint"]!.ToString(), "responses", new JsonObject {
+        var call = await OpenAI(config, "responses", new JsonObject {
             ["model"] = config["deployment"]!.DeepClone(), ["input"] = sample!["query"]!.DeepClone(),
             ["instructions"] = "Always use lookup_price exactly once to answer pricing questions. Answer only from its result.",
             ["tools"] = ToolDefinition(), ["max_output_tokens"] = 256 });
@@ -318,7 +321,7 @@ async Task EvaluateTraces(JsonObject config, JsonObject report)
             throw new InvalidDataException("Real agent did not issue exactly one read-only catalog tool call.");
         var arguments = JsonNode.Parse(calls[0]!["arguments"]!.ToString())!.AsObject();
         var output = LookupPrice(arguments);
-        var completed = await OpenAI(config["endpoint"]!.ToString(), "responses", new JsonObject {
+        var completed = await OpenAI(config, "responses", new JsonObject {
             ["previous_response_id"] = call["id"]!.DeepClone(),
             ["input"] = new JsonArray(new JsonObject { ["type"] = "function_call_output",
                 ["call_id"] = calls[0]!["call_id"]!.DeepClone(), ["output"] = output.ToJsonString() }),
@@ -340,7 +343,7 @@ async Task EvaluateTraces(JsonObject config, JsonObject report)
         ["tool_definitions"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
         ["tool_calls"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } }
     }, ["required"] = new JsonArray("query", "response", "context", "tool_definitions", "tool_calls") };
-    var evaluation = await OpenAI(config["endpoint"]!.ToString(), "evals", new JsonObject {
+    var evaluation = await OpenAI(config, "evals", new JsonObject {
         ["name"] = "44 native evaluator breadth", ["data_source_config"] = new JsonObject {
             ["type"] = "custom", ["item_schema"] = schema, ["include_sample_schema"] = true },
         ["testing_criteria"] = new JsonArray(
@@ -351,12 +354,12 @@ async Task EvaluateTraces(JsonObject config, JsonObject report)
                 ["response"] = "{{item.response}}", ["tool_definitions"] = "{{item.tool_definitions}}", ["tool_calls"] = "{{item.tool_calls}}" })
         ) });
     var evalId = evaluation["id"]?.ToString() ?? throw new InvalidDataException("Native evaluator ID missing.");
-    var run = await OpenAI(config["endpoint"]!.ToString(), $"evals/{Uri.EscapeDataString(evalId)}/runs", new JsonObject {
+    var run = await OpenAI(config, $"evals/{Uri.EscapeDataString(evalId)}/runs", new JsonObject {
         ["name"] = "two-real-tool-traces", ["data_source"] = new JsonObject { ["type"] = "jsonl",
             ["source"] = new JsonObject { ["type"] = "file_content",
                 ["content"] = new JsonArray(rows.Select(row => new JsonObject { ["item"] = row!.DeepClone() }).ToArray()) } } });
-    var completedRun = await PollOpenAI(config["endpoint"]!.ToString(), $"evals/{evalId}/runs", run, WaitSeconds);
-    var items = await OpenAI(config["endpoint"]!.ToString(), $"evals/{evalId}/runs/{completedRun["id"]}/output_items", null, HttpMethod.Get);
+    var completedRun = await PollOpenAI(config, $"evals/{evalId}/runs", run, WaitSeconds);
+    var items = await OpenAI(config, $"evals/{evalId}/runs/{completedRun["id"]}/output_items", null, HttpMethod.Get);
     report["evaluation"] = evaluation;
     report["evaluation_run"] = completedRun;
     report["evaluation_output_items"] = items["data"]?.DeepClone() ?? items["value"]?.DeepClone();
@@ -468,7 +471,7 @@ async Task<JsonObject> NativeHeldoutEvaluation(JsonObject config, JsonObject rep
     foreach (var (target, instructions) in new[] {
         (baseline!, baselineInstructions), (candidate, mutation["value"]!.ToString()) })
     {
-        var response = await OpenAI(config["endpoint"]!.ToString(), "responses", new JsonObject {
+        var response = await OpenAI(config, "responses", new JsonObject {
             ["model"] = config["deployment"]!.DeepClone(), ["instructions"] = instructions,
             ["input"] = heldout[0]!["query"]!.DeepClone(), ["max_output_tokens"] = 256 });
         if (response["status"]?.ToString() != "completed" || string.IsNullOrWhiteSpace(ResponseText(response)))
@@ -480,7 +483,7 @@ async Task<JsonObject> NativeHeldoutEvaluation(JsonObject config, JsonObject rep
     }
     report["explicit_holdout_responses"] = rows.DeepClone();
     await Save(report);
-    var evaluation = await OpenAI(config["endpoint"]!.ToString(), "evals", new JsonObject {
+    var evaluation = await OpenAI(config, "evals", new JsonObject {
         ["name"] = "44 explicit native baseline/candidate held-out gate",
         ["data_source_config"] = new JsonObject { ["type"] = "custom", ["include_sample_schema"] = true,
             ["item_schema"] = new JsonObject { ["type"] = "object",
@@ -499,10 +502,10 @@ async Task<JsonObject> NativeHeldoutEvaluation(JsonObject config, JsonObject rep
     var payload = new JsonObject { ["name"] = "same-disjoint-refund-question-both-configurations",
         ["data_source"] = new JsonObject { ["type"] = "jsonl", ["source"] = new JsonObject {
             ["type"] = "file_content", ["content"] = new JsonArray(rows.Select(row => new JsonObject { ["item"] = row!.DeepClone() }).ToArray()) } } };
-    var run = await OpenAI(config["endpoint"]!.ToString(), $"evals/{Uri.EscapeDataString(evalId)}/runs", payload);
+    var run = await OpenAI(config, $"evals/{Uri.EscapeDataString(evalId)}/runs", payload);
     report["explicit_holdout_run"] = run.DeepClone();
     await Save(report);
-    run = await PollOpenAI(config["endpoint"]!.ToString(), $"evals/{Uri.EscapeDataString(evalId)}/runs", run, WaitSeconds);
+    run = await PollOpenAI(config, $"evals/{Uri.EscapeDataString(evalId)}/runs", run, WaitSeconds);
     report["explicit_holdout_run"] = run.DeepClone();
     var evaluationId = evalId;
     var runId = run["id"]!.ToString();
@@ -511,7 +514,7 @@ async Task<JsonObject> NativeHeldoutEvaluation(JsonObject config, JsonObject rep
     {
         var route = $"evals/{Uri.EscapeDataString(evaluationId)}/runs/{Uri.EscapeDataString(runId)}/output_items?limit=100";
         if (after is not null) route += "&after=" + Uri.EscapeDataString(after);
-        var page = await OpenAI(config["endpoint"]!.ToString(), route, null, HttpMethod.Get);
+        var page = await OpenAI(config, route, null, HttpMethod.Get);
         foreach (var item in page["data"]?.AsArray() ?? new JsonArray()) items.Add(item?.DeepClone());
         after = page["has_more"]?.GetValue<bool>() == true ? page["last_id"]?.ToString() : null;
     } while (after is not null);
@@ -577,7 +580,7 @@ async Task<JsonObject> Poll(NativeProject project, JsonObject initial, string co
     throw new TimeoutException($"Native {key} exceeded its {timeout}s deadline; cancellation was {(report[key + "_cancel_requested"]?.GetValue<bool>() == true ? "requested" : "not confirmed")}, never resubmitted.");
 }
 
-async Task<JsonObject> PollOpenAI(string endpoint, string route, JsonObject initial, int timeout)
+async Task<JsonObject> PollOpenAI(JsonObject config, string route, JsonObject initial, int timeout)
 {
     var id = initial["id"]?.ToString() ?? throw new InvalidDataException("Native evaluator run has no ID.");
     var (pollingDeadline, deadline) = StageDeadlines(DateTimeOffset.UtcNow, timeout);
@@ -591,7 +594,7 @@ async Task<JsonObject> PollOpenAI(string endpoint, string route, JsonObject init
         var remaining = pollingDeadline - DateTimeOffset.UtcNow;
         if (remaining <= TimeSpan.Zero) break;
         using var requestDeadline = new CancellationTokenSource(remaining);
-        try { initial = await OpenAI(endpoint, $"{route}/{id}", null, HttpMethod.Get, requestDeadline.Token); }
+        try { initial = await OpenAI(config, $"{route}/{id}", null, HttpMethod.Get, requestDeadline.Token); }
         catch (OperationCanceledException) when (DateTimeOffset.UtcNow >= pollingDeadline) { break; }
     }
     var cancelRemaining = deadline - DateTimeOffset.UtcNow;
@@ -599,17 +602,17 @@ async Task<JsonObject> PollOpenAI(string endpoint, string route, JsonObject init
     if (cancelRemaining > TimeSpan.Zero)
     {
         using var cancellationDeadline = new CancellationTokenSource(cancelRemaining);
-        await OpenAI(endpoint, $"{route}/{id}/cancel", new JsonObject(), HttpMethod.Post, cancellationDeadline.Token);
+        await OpenAI(config, $"{route}/{id}/cancel", new JsonObject(), HttpMethod.Post, cancellationDeadline.Token);
         cancellationConfirmed = true;
     }
     throw new TimeoutException($"Cloud evaluator run exceeded its {timeout}s deadline; cancellation was {(cancellationConfirmed ? "requested" : "not confirmed")}.");
 }
 
-static JsonObject ToolDefinition() => new() { ["type"] = "function", ["name"] = "lookup_price",
+static JsonArray ToolDefinition() => new(new JsonObject { ["type"] = "function", ["name"] = "lookup_price",
     ["description"] = "Read the synthetic catalog price for one workshop. Has no side effects.",
     ["parameters"] = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject {
         ["workshop"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("Atlas", "Boreal") } },
-        ["required"] = new JsonArray("workshop"), ["additionalProperties"] = false }, ["strict"] = true };
+        ["required"] = new JsonArray("workshop"), ["additionalProperties"] = false }, ["strict"] = true });
 
 static JsonObject Criterion(string name, string model, JsonObject mapping) => new() {
     ["type"] = "azure_ai_evaluator", ["name"] = name, ["evaluator_name"] = "builtin." + name,
@@ -622,13 +625,15 @@ static string ResponseText(JsonObject response) => string.Concat((response["outp
     .SelectMany(item => item?["content"]?.AsArray() ?? new JsonArray())
     .Where(item => item?["type"]?.ToString() == "output_text").Select(item => item?["text"]?.ToString() ?? ""));
 
-async Task<JsonObject> OpenAI(string endpoint, string route, JsonObject? payload, HttpMethod? method = null,
-    CancellationToken cancellationToken = default)
+async Task<JsonObject> OpenAI(JsonObject config, string route, JsonObject? payload, HttpMethod? method = null,
+    CancellationToken cancellationToken = default, HttpMessageHandler? handler = null, string? token = null)
 {
-    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+    var endpoint = config[route == "evals" || route.StartsWith("evals/", StringComparison.Ordinal) ? "projectEndpoint" : "endpoint"]!.ToString();
+    using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+    http.Timeout = TimeSpan.FromSeconds(120);
     using var request = new HttpRequestMessage(method ?? HttpMethod.Post, endpoint.TrimEnd('/') + "/openai/v1/" + route);
     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer",
-        await AzCli.Token("https://ai.azure.com/.default", cancellationToken));
+        token ?? await AzCli.Token("https://ai.azure.com/.default", cancellationToken));
     if (payload is not null) request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
     using var response = await http.SendAsync(request, cancellationToken);
     var body = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -652,12 +657,23 @@ static async Task Save(JsonObject report)
     File.Move(temp, path, true);
 }
 
-void OfflineTests()
+async Task OfflineTests()
 {
+    var transport = new EvaluationTestHandler();
+    var nativeConfig = new JsonObject { ["endpoint"] = "https://offline.example",
+        ["projectEndpoint"] = "https://offline.example/api/projects/p" };
+    foreach (var route in new[] { "evals", "evals/e/runs", "evals/e/runs/r", "evals/e/runs/r/output_items", "evals/e/runs/r/cancel", "responses" })
+        await OpenAI(nativeConfig, route, new JsonObject(), handler: transport, token: "offline-token");
+    if (transport.Paths.Take(5).Any(path => !path.StartsWith("/api/projects/p/openai/v1/evals", StringComparison.Ordinal))
+        || transport.Paths.Last() != "/openai/v1/responses")
+        throw new InvalidDataException("Cloud eval operations require the project endpoint; direct inference uses the account.");
+    if (ToolDefinition() is not { Count: 1 } tools || tools[0]?["type"]?.ToString() != "function")
+        throw new InvalidDataException("Responses tools and evaluation tool_definitions must serialize as arrays.");
     if (training.Select(r => r!["query"]!.ToString()).Intersect(heldout.Select(r => r!["query"]!.ToString())).Any())
         throw new InvalidDataException("Refund holdout leaked into training.");
     var generated = DatasetRequest("catalog-qna-test", "baseline-model");
-    if (generated["generation_configuration"]?["max_samples"]?.GetValue<int>() != 2
+    if (generated["scenario"]?.ToString() != "evaluation"
+        || generated["generation_configuration"]?["max_samples"]?.GetValue<int>() != 2
         || generated["sources"]?.AsArray().Count != 1
         || generated["sources"]?[0]?["type"]?.ToString() != "prompt"
         || generated["sources"]?[0]?["prompt"]?.ToString().Contains("refund", StringComparison.OrdinalIgnoreCase) == true
@@ -761,6 +777,16 @@ static void ExpectFailure(Action action, string message)
     try { action(); }
     catch (Exception error) when (error.Message.Contains(message, StringComparison.OrdinalIgnoreCase)) { return; }
     throw new InvalidDataException($"Expected failure containing '{message}'.");
+}
+
+sealed class EvaluationTestHandler : HttpMessageHandler
+{
+    public List<string> Paths { get; } = [];
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Paths.Add(request.RequestUri!.AbsolutePath);
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{}") });
+    }
 }
 
 sealed class NativeProject(string endpoint, string token)

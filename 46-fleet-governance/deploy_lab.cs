@@ -6,6 +6,25 @@ using System.Text.RegularExpressions;
 var lab = Environment.CurrentDirectory;
 if (!File.Exists(Path.Combine(lab, "infra", "main.bicep")))
     throw new DirectoryNotFoundException("Run this file from 46-fleet-governance.");
+if (args.Contains("--self-test"))
+{
+    var outputs = JsonNode.Parse("""
+        {"endpoint":{"value":"https://new.example"},"deployment":{"value":"new-model"},
+        "projectEndpoint":{"value":"https://new.example/api/projects/new"},"projectResourceId":{"value":"new-project"},
+        "secondProjectEndpoint":{"value":"https://new.example/api/projects/second"},"secondProjectResourceId":{"value":"new-second"},
+        "applicationInsightsResourceId":{"value":"new-insights"},"workspaceId":{"value":"new-workspace"},
+        "policyAssignmentId":{"value":"new-policy"},"tenantId":{"value":"new-tenant"}}
+        """)!.AsObject();
+    var start = ProcessStart("dotnet", ["run", "--file", "demo.cs"], lab, LiveEnvironment(outputs));
+    if (start.Environment["FOUNDRY_PROJECT_RESOURCE_ID"] != "new-project"
+        || start.Environment["FOUNDRY_SECOND_PROJECT_ENDPOINT"] != "https://new.example/api/projects/second"
+        || start.Environment["AZURE_OPENAI_ENDPOINT"] != "https://new.example"
+        || start.Environment["LOG_ANALYTICS_WORKSPACE_ID"] != "new-workspace"
+        || start.Environment["AZURE_TENANT_ID"] != "new-tenant")
+        throw new InvalidDataException("Live child must receive fresh deployment outputs over inherited environment values.");
+    Console.WriteLine("PASS: live child deployment-output environment mapping.");
+    return;
+}
 if (args.Contains("--help") || args.Contains("-h"))
 {
     Console.WriteLine("Deploy and verify only this recorded, owned synthetic two-project fleet.\nUsage: dotnet run --file deploy_lab.cs -- [--subscription ID] [--principal-id ID] [--prefix PREFIX] [--location LOCATION] [--infra-only]");
@@ -97,7 +116,8 @@ async Task RunLive()
     for (var attempt = 0; attempt < 11; attempt++)
     {
         Console.WriteLine($"\nRunning live demo: {Path.GetFileName(lab)} (attempt {attempt + 1}/11)");
-        var (exitCode, output) = await RunProcess("dotnet", ["run", "--file", "demo.cs", "--", "--timeout", "600"], lab, capture: true, throwOnError: false);
+        var (exitCode, output) = await RunProcess("dotnet", ["run", "--file", "demo.cs", "--", "--timeout", "600"], lab,
+            capture: true, throwOnError: false, environment: LiveEnvironment(result["outputs"]!.AsObject()));
         Console.Write(output);
         await File.AppendAllTextAsync(log, $"\n--- Attempt {attempt + 1} ---\n{output}");
         if (exitCode == 0) return;
@@ -118,6 +138,19 @@ async Task RunLive()
             : "Azure access/deployment is not ready. Retrying in 30 seconds.");
         await Task.Delay(TimeSpan.FromSeconds(30));
     }
+}
+
+static Dictionary<string, string> LiveEnvironment(JsonObject outputs)
+{
+    var mapping = new Dictionary<string, string> {
+        ["endpoint"] = "AZURE_OPENAI_ENDPOINT", ["deployment"] = "AZURE_OPENAI_DEPLOYMENT",
+        ["projectEndpoint"] = "FOUNDRY_PROJECT_ENDPOINT", ["projectResourceId"] = "FOUNDRY_PROJECT_RESOURCE_ID",
+        ["secondProjectEndpoint"] = "FOUNDRY_SECOND_PROJECT_ENDPOINT", ["secondProjectResourceId"] = "FOUNDRY_SECOND_PROJECT_RESOURCE_ID",
+        ["applicationInsightsResourceId"] = "APPLICATION_INSIGHTS_RESOURCE_ID", ["workspaceId"] = "LOG_ANALYTICS_WORKSPACE_ID",
+        ["policyAssignmentId"] = "FLEET_POLICY_ASSIGNMENT_ID", ["tenantId"] = "AZURE_TENANT_ID"
+    };
+    return mapping.ToDictionary(pair => pair.Value, pair => outputs[pair.Key]?["value"]?.ToString()
+        ?? throw new InvalidDataException($"Deployment output {pair.Key} is missing."), StringComparer.Ordinal);
 }
 
 static Dictionary<string, string> Parse(string[] values)
@@ -143,11 +176,9 @@ static async Task<string> RunAz(IEnumerable<string> arguments, bool capture = fa
 }
 
 static async Task<(int ExitCode, string Output)> RunProcess(string executable, IEnumerable<string> arguments,
-    string workingDirectory, bool capture = false, bool throwOnError = true)
+    string workingDirectory, bool capture = false, bool throwOnError = true, IDictionary<string, string>? environment = null)
 {
-    var start = new ProcessStartInfo(executable) { WorkingDirectory = workingDirectory, UseShellExecute = false,
-        RedirectStandardOutput = true, RedirectStandardError = true };
-    foreach (var argument in arguments) start.ArgumentList.Add(argument);
+    var start = ProcessStart(executable, arguments, workingDirectory, environment);
     Console.WriteLine($"> {executable} {string.Join(' ', start.ArgumentList)}");
     using var process = Process.Start(start) ?? throw new InvalidOperationException($"Unable to start {executable}.");
     var stdout = process.StandardOutput.ReadToEndAsync();
@@ -158,4 +189,15 @@ static async Task<(int ExitCode, string Output)> RunProcess(string executable, I
     if (throwOnError && process.ExitCode != 0)
         throw new InvalidOperationException($"{executable} exited with code {process.ExitCode}: {output}");
     return (process.ExitCode, output);
+}
+
+static ProcessStartInfo ProcessStart(string executable, IEnumerable<string> arguments,
+    string workingDirectory, IDictionary<string, string>? environment)
+{
+    var start = new ProcessStartInfo(executable) { WorkingDirectory = workingDirectory, UseShellExecute = false,
+        RedirectStandardOutput = true, RedirectStandardError = true };
+    foreach (var argument in arguments) start.ArgumentList.Add(argument);
+    if (environment is not null)
+        foreach (var pair in environment) start.Environment[pair.Key] = pair.Value;
+    return start;
 }

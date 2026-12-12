@@ -19,7 +19,7 @@ The script:
 3. Configures the documented `Entra`/`AzureRbac` endpoint scheme and grants the agent identity Foundry User at project scope.
 4. Waits at most 360 seconds for **native timer-delivery** run history; requires `trigger_type=timer`, `attempt_source=timer_delivery`, a completed phase, and a service-issued response identifier.
 5. Configures an explicit native conversation, retrieves the timer's exact response through the same agent-scoped client while the agent still exists, verifies a unique synthetic marker, and records actual native response output as trace. A routine with no configured conversation legitimately has no conversation identifier; this lab uses a stored conversation to preserve retrievable evidence.
-6. Disables and deletes the routine on exit, deletes the agent, and verifies absence. No recurring or unattended trigger is left running.
+6. Disables and deletes the routine on exit and deletes the agent. A successful DELETE or 404 confirms absence; other cleanup errors block the run. No recurring or unattended trigger is left running after successful cleanup.
 
 A manual dispatch or locally created response cannot satisfy this lab's evidence checks.
 
@@ -40,6 +40,9 @@ dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
 ```
+
+The offline harness checks the native `data` run-history envelope, agent-scoped
+conversation/response/cleanup URLs, and cleanup 404 versus genuine error handling.
 
 After an authorized Bicep deployment, run preflight and the native timer workflow
 with current deployment outputs. This live workflow creates billable resources

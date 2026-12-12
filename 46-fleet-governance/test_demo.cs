@@ -11,4 +11,11 @@ var stderr = process.StandardError.ReadToEnd();
 await process.WaitForExitAsync();
 Console.Write(stdout);
 Console.Error.Write(stderr);
-if (process.ExitCode != 0) Environment.ExitCode = process.ExitCode;
+if (process.ExitCode != 0) { Environment.ExitCode = process.ExitCode; return; }
+var deploymentStart = new ProcessStartInfo("dotnet") { UseShellExecute = false };
+foreach (var value in new[] { "run", "--file", "deploy_lab.cs", "--", "--self-test" }) deploymentStart.ArgumentList.Add(value);
+deploymentStart.Environment["AZURE_OPENAI_ENDPOINT"] = "https://stale.example";
+deploymentStart.Environment["FOUNDRY_PROJECT_RESOURCE_ID"] = "stale-project";
+using var deployment = Process.Start(deploymentStart) ?? throw new InvalidOperationException("Unable to start deployment environment regression.");
+await deployment.WaitForExitAsync();
+if (deployment.ExitCode != 0) Environment.ExitCode = deployment.ExitCode;

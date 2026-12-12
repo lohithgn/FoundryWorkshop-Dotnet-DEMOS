@@ -147,6 +147,29 @@ static JsonObject FindTool(JsonNode data)
     throw new InvalidOperationException("Native search did not discover the read-only Learn docs search tool.");
 }
 
+static JsonNode McpContent(JsonObject result)
+{
+    if (result["isError"]?.GetValue<bool>() == true)
+        throw new InvalidOperationException("Native MCP operation failed.");
+    if (result["structuredContent"] is JsonNode structured) return structured;
+    var objects = new JsonArray();
+    foreach (var item in result["content"]?.AsArray() ?? new JsonArray())
+    {
+        if (item?["type"]?.ToString() != "text") continue;
+        try { objects.Add(JsonNode.Parse(item["text"]!.ToString())); }
+        catch (System.Text.Json.JsonException) { /* MCP may also return plain explanatory text. */ }
+    }
+    return objects;
+}
+
+static JsonObject ToolboxDefinition() => new() {
+    ["description"] = "Read-only official Learn connector with native deferred discovery.",
+    ["tools"] = new JsonArray(
+        new JsonObject { ["type"] = "mcp", ["server_label"] = "learn", ["server_url"] = LearnMcp,
+            ["require_approval"] = "never" },
+        new JsonObject { ["type"] = "toolbox_search" })
+};
+
 async Task ToolboxSearch(NativeProject project, JsonObject config, string token, JsonObject report)
 {
     var suffix = Guid.NewGuid().ToString("N")[..10];
@@ -154,11 +177,7 @@ async Task ToolboxSearch(NativeProject project, JsonObject config, string token,
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(150));
     try
     {
-        var body = new JsonObject { ["description"] = "Read-only official Learn connector with native deferred discovery.",
-            ["tools"] = new JsonArray(
-                new JsonObject { ["type"] = "mcp", ["server_label"] = "learn", ["server_url"] = LearnMcp,
-                    ["require_approval"] = "never" },
-                new JsonObject { ["type"] = "tool_search" }) };
+        var body = ToolboxDefinition();
         var toolbox = await project.Send(HttpMethod.Post, $"toolboxes/{name}/versions", body, deadline.Token);
         var version = toolbox["version"]?.ToString() ?? throw new InvalidDataException("Native toolbox response has no immutable version.");
         report["toolbox"] = toolbox.DeepClone();
@@ -181,7 +200,7 @@ async Task ToolboxSearch(NativeProject project, JsonObject config, string token,
         if (queryKey is null) throw new InvalidDataException($"Unsupported native search schema: {searchSchema}");
         var result = await mcp.Call("tool_search", new JsonObject { [queryKey] = "microsoft_docs_search official Foundry Copilot harness documentation" }, deadline.Token);
         report["tool_search"] = result.DeepClone();
-        var tool = FindTool(result);
+        var tool = FindTool(McpContent(result));
         var callSchema = tools.First(t => t?["name"]?.ToString() == "call_tool")?["inputSchema"]?.AsObject()
             ?? throw new InvalidDataException("Native call_tool has no input schema.");
         var callProps = callSchema["properties"]?.AsObject() ?? new JsonObject();
@@ -258,11 +277,11 @@ async Task ManagedHarness(NativeProject project, JsonObject config, JsonObject r
             "--scope", config["projectResourceId"]!.ToString(), "-o", "json"))!.AsObject();
         roleId = role["id"]?.ToString();
         report["agent_identity"] = principal;
-        var convo = await OpenAIRequest(config["endpoint"]!.ToString(), HttpMethod.Post, "conversations", new JsonObject());
+        var convo = await project.Send(HttpMethod.Post, NativeProject.AgentRoute(agentName, "conversations"), new JsonObject());
         conversation = convo["id"]?.ToString() ?? throw new InvalidDataException("Native conversation ID missing.");
-        var response = await OpenAIRequest(config["endpoint"]!.ToString(), HttpMethod.Post, "responses", new JsonObject {
+        var response = await project.Send(HttpMethod.Post, NativeProject.AgentRoute(agentName, "responses"), new JsonObject {
             ["conversation"] = conversation, ["input"] = "Create a synthetic workshop brief about native tool discovery using the workshop-brief skill."
-        }, agentName);
+        });
         report["response"] = response.DeepClone();
         if (response["status"]?.ToString() != "completed" || !ResponseText(response).Contains("NATIVE-SKILL-42", StringComparison.Ordinal))
             throw new InvalidOperationException("Native harness response did not demonstrate the pinned skill.");
@@ -272,8 +291,8 @@ async Task ManagedHarness(NativeProject project, JsonObject config, JsonObject r
     {
         var cleanups = new List<(string Key, Func<Task> Action)>();
         if (conversation is not null)
-            cleanups.Add(("conversation", async () => { await OpenAIRequest(config["endpoint"]!.ToString(),
-                HttpMethod.Delete, $"conversations/{Uri.EscapeDataString(conversation)}", null); }));
+            cleanups.Add(("conversation", async () => { await project.Send(HttpMethod.Delete,
+                NativeProject.AgentRoute(agentName, $"conversations/{Uri.EscapeDataString(conversation)}")); }));
         if (agentCreated)
             cleanups.Add(("agent", async () => { await project.Send(HttpMethod.Delete, $"agents/{Uri.EscapeDataString(agentName)}"); }));
         if (skillCreated)
@@ -287,30 +306,11 @@ async Task ManagedHarness(NativeProject project, JsonObject config, JsonObject r
     }
 }
 
-static async Task<JsonObject> OpenAIRequest(string endpoint, HttpMethod method, string route, JsonObject? payload, string? agent = null)
-{
-    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
-    using var request = new HttpRequestMessage(method, endpoint.TrimEnd('/') + "/openai/v1/" + route);
-    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AzCli.Token("https://ai.azure.com/.default"));
-    if (agent is not null) request.Headers.TryAddWithoutValidation("agent-name", agent);
-    if (payload is not null) request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
-    using var response = await http.SendAsync(request);
-    var body = await response.Content.ReadAsStringAsync();
-    if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Native Responses API {method} {route}: HTTP {(int)response.StatusCode}, {ErrorCode(body)}");
-    return body.Length == 0 ? new JsonObject() : JsonNode.Parse(body)!.AsObject();
-}
-
 static string ResponseText(JsonObject response) => string.Concat((response["output"]?.AsArray() ?? new JsonArray())
     .SelectMany(item => item?["content"]?.AsArray() ?? new JsonArray())
     .Where(item => item?["type"]?.ToString() == "output_text").Select(item => item?["text"]?.ToString() ?? ""));
 
 static JsonObject Blocker(string feature, Exception error) => new() { ["feature"] = feature, ["type"] = error.GetType().Name, ["message"] = error.Message };
-
-static string ErrorCode(string body)
-{
-    try { return JsonNode.Parse(body)?["error"]?["code"]?.ToString() ?? "service error"; }
-    catch { return "service error"; }
-}
 
 static async Task Save(JsonObject report)
 {
@@ -324,6 +324,24 @@ static async Task Save(JsonObject report)
 
 async Task OfflineTests()
 {
+    var transport = new ProjectTestHandler();
+    var project = new NativeProject("https://offline.example/api/projects/p", "offline-token", transport);
+    await project.Send(HttpMethod.Post, "agents/brief/versions", new JsonObject());
+    await project.SendMultipart(HttpMethod.Post, "skills/brief/versions", new MultipartFormDataContent());
+    foreach (var (method, route) in new[] {
+        (HttpMethod.Post, "conversations"), (HttpMethod.Post, "responses"), (HttpMethod.Delete, "conversations/c") })
+        await project.Send(method, NativeProject.AgentRoute("brief", route));
+    if (transport.Paths.Count != 5 || transport.Paths.Skip(2).Any(path =>
+        !path.StartsWith("/api/projects/p/agents/brief/endpoint/protocols/openai/", StringComparison.Ordinal)))
+        throw new InvalidDataException("Harness conversation, invocation and cleanup must use the named-agent endpoint.");
+    if (ToolboxDefinition()["tools"]![1]!["type"]?.ToString() != "toolbox_search")
+        throw new InvalidDataException("Toolbox definition must use the native discriminator, not the MCP tool name.");
+    foreach (var fixture in new[] {
+        """{"content":[{"type":"text","text":"read-only results"},{"type":"text","text":"{\"tools\":[{\"name\":\"learn.microsoft_docs_search\"}]}"}]}""",
+        """{"structuredContent":{"tools":[{"name":"learn.microsoft_docs_search"}]}}""" })
+        if (FindTool(McpContent(JsonNode.Parse(fixture)!.AsObject()))["name"]?.ToString() != "learn.microsoft_docs_search")
+            throw new InvalidDataException("MCP structured/JSON-text discovery failed.");
+    ExpectFailure(() => McpContent(JsonNode.Parse("""{"isError":true,"structuredContent":{"name":"learn.microsoft_docs_search"}}""")!.AsObject()), "MCP operation failed");
     var definition = new JsonObject { ["harness"] = new JsonObject { ["type"] = "microsoft_copilot_preview" },
         ["skills"] = new JsonArray(new JsonObject { ["name"] = "brief", ["version"] = "1" }) };
     VerifyDefinition(definition, "brief", "1");
@@ -378,17 +396,21 @@ static void ExpectFailure(Action action, string message)
     throw new InvalidDataException($"Expected failure containing '{message}'.");
 }
 
-sealed class NativeProject(string endpoint, string token)
+sealed class NativeProject(string endpoint, string token, HttpMessageHandler? handler = null)
 {
     private readonly Uri _endpoint = new(endpoint.TrimEnd('/') + "/");
+    public static string AgentRoute(string agent, string route)
+        => $"agents/{Uri.EscapeDataString(agent)}/endpoint/protocols/openai/{route}";
     public Task<JsonObject> Get(string path, CancellationToken cancellationToken = default)
         => Send(HttpMethod.Get, path, cancellationToken: cancellationToken);
     public async Task<JsonObject> Send(HttpMethod method, string path, JsonObject? payload = null,
         CancellationToken cancellationToken = default)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
+        using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        http.Timeout = TimeSpan.FromSeconds(180);
         using var request = new HttpRequestMessage(method, AddVersion(path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.TryAddWithoutValidation("Foundry-Features", "Skills=V1Preview");
         if (payload is not null) request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request, cancellationToken);
         var body = await response.Content.ReadAsStringAsync();
@@ -397,9 +419,11 @@ sealed class NativeProject(string endpoint, string token)
     }
     public async Task<JsonObject> SendMultipart(HttpMethod method, string path, MultipartFormDataContent multipart)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
+        using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        http.Timeout = TimeSpan.FromSeconds(180);
         using var request = new HttpRequestMessage(method, AddVersion(path)) { Content = multipart };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.TryAddWithoutValidation("Foundry-Features", "Skills=V1Preview");
         using var response = await http.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Native project API {method} {path}: HTTP {(int)response.StatusCode}, {ErrorCode(body)}");
@@ -417,6 +441,19 @@ sealed class NativeProject(string endpoint, string token)
     {
         try { return JsonNode.Parse(body)?["error"]?["code"]?.ToString() ?? "service error"; }
         catch { return "service error"; }
+    }
+}
+
+sealed class ProjectTestHandler : HttpMessageHandler
+{
+    public List<string> Paths { get; } = [];
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Headers.GetValues("Foundry-Features").Single() != "Skills=V1Preview"
+            || System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["api-version"] != "v1")
+            throw new InvalidDataException("Native JSON and multipart requests require Skills preview and API version.");
+        Paths.Add(request.RequestUri.AbsolutePath);
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{}") });
     }
 }
 

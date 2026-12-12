@@ -18,7 +18,7 @@ if (ValidateArguments(args, ["--self-test", "--help", "-h", "--preflight"], ["--
 }
 if (args.Contains("--self-test"))
 {
-    OfflineTests();
+    await OfflineTests();
     return;
 }
 if (args.Contains("--help") || args.Contains("-h"))
@@ -191,7 +191,8 @@ async Task Demonstrate(NativeProject project, JsonObject config, JsonObject repo
             report["agent_role"] = JsonNode.Parse(await AzCli.Run("role", "assignment", "create",
                 "--assignee-object-id", principal, "--assignee-principal-type", "ServicePrincipal",
                 "--role", "53ca6127-db72-4b80-b1b0-d745d6d5456d", "--scope", config["projectResourceId"]!.ToString(), "-o", "json"));
-        conversation = await CreateConversation(config["endpoint"]!.ToString());
+        var createdConversation = await project.Send(HttpMethod.Post, NativeProject.AgentRoute(agentName, "conversations"), new JsonObject());
+        conversation = createdConversation["id"]?.ToString() ?? throw new InvalidDataException("Conversation response has no ID.");
         var body = RoutineBody(agentName, conversation, DateTimeOffset.UtcNow.AddSeconds(90), identity);
         report["submitted_routine_body"] = body.DeepClone();
         await Save(report);
@@ -214,7 +215,7 @@ async Task Demonstrate(NativeProject project, JsonObject config, JsonObject repo
         while (DateTimeOffset.UtcNow < deadline)
         {
             var history = await project.Get($"routines/{Uri.EscapeDataString(routineName)}/runs?limit=5");
-            report["run_history"] = history["value"]?.DeepClone() ?? history["runs"]?.DeepClone() ?? new JsonArray();
+            report["run_history"] = RunHistory(history).DeepClone();
             await Save(report);
             final = (report["run_history"]!.AsArray()).Select(n => n!.AsObject())
                 .FirstOrDefault(n => n["phase"]?.ToString() is "completed" or "failed");
@@ -223,7 +224,7 @@ async Task Demonstrate(NativeProject project, JsonObject config, JsonObject repo
         }
         if (final is null) throw new TimeoutException($"Native one-time timer produced no terminal run within {WaitSeconds}s.");
         VerifyRun(final);
-        var response = await RetrieveResponse(config["endpoint"]!.ToString(), agentName, final["response_id"]!.ToString());
+        var response = await project.Get(NativeProject.AgentRoute(agentName, $"responses/{Uri.EscapeDataString(final["response_id"]!.ToString())}"));
         var text = ResponseText(response);
         report["response"] = response.DeepClone();
         VerifyResponse(final, response, text, marker);
@@ -235,11 +236,11 @@ async Task Demonstrate(NativeProject project, JsonObject config, JsonObject repo
         var cleanupErrors = new JsonArray();
         if (routineAttempted)
         {
-            try { await project.Send(HttpMethod.Post, $"routines/{routineName}/disable", new JsonObject()); }
-            catch { }
+            try { await project.Send(HttpMethod.Post, $"routines/{routineName}/disable", new JsonObject(), allowNotFound: true); }
+            catch (Exception error) { cleanupErrors.Add("disable: " + error.Message); }
             try
             {
-                await project.Send(HttpMethod.Delete, $"routines/{Uri.EscapeDataString(routineName)}");
+                await project.Send(HttpMethod.Delete, $"routines/{Uri.EscapeDataString(routineName)}", allowNotFound: true);
                 report["routine_deleted"] = true;
             }
             catch (Exception error) { cleanupErrors.Add("delete: " + error.Message); }
@@ -247,14 +248,14 @@ async Task Demonstrate(NativeProject project, JsonObject config, JsonObject repo
         if (conversation is not null)
             try
             {
-                await DeleteConversation(config["endpoint"]!.ToString(), conversation);
+                await project.Send(HttpMethod.Delete, NativeProject.AgentRoute(agentName, $"conversations/{Uri.EscapeDataString(conversation)}"));
                 report["conversation_deleted"] = true;
             }
             catch (Exception error) { cleanupErrors.Add("conversation delete: " + error.Message); }
         if (agentAttempted)
             try
             {
-                await project.Send(HttpMethod.Delete, $"agents/{Uri.EscapeDataString(agentName)}");
+                await project.Send(HttpMethod.Delete, $"agents/{Uri.EscapeDataString(agentName)}", allowNotFound: true);
                 report["agent_deleted"] = true;
             }
             catch (Exception error) { cleanupErrors.Add("agent delete: " + error.Message); }
@@ -271,51 +272,12 @@ async Task Demonstrate(NativeProject project, JsonObject config, JsonObject repo
     }
 }
 
-static async Task<string> CreateConversation(string endpoint)
-{
-    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-    var token = await AzCli.Token("https://ai.azure.com/.default");
-    using var request = new HttpRequestMessage(HttpMethod.Post, endpoint.TrimEnd('/') + "/openai/v1/conversations");
-    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-    request.Content = JsonContent(new JsonObject());
-    using var response = await http.SendAsync(request);
-    var body = await response.Content.ReadAsStringAsync();
-    if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Conversation create HTTP {(int)response.StatusCode}: {SafeBody(body)}");
-    return JsonNode.Parse(body)!["id"]?.ToString() ?? throw new InvalidDataException("Conversation response has no ID.");
-}
-
-static async Task<JsonObject> RetrieveResponse(string endpoint, string agent, string responseId)
-{
-    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-    using var request = new HttpRequestMessage(HttpMethod.Get, endpoint.TrimEnd('/') + $"/openai/v1/responses/{Uri.EscapeDataString(responseId)}");
-    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AzCli.Token("https://ai.azure.com/.default"));
-    request.Headers.TryAddWithoutValidation("agent-name", agent);
-    using var response = await http.SendAsync(request);
-    var body = await response.Content.ReadAsStringAsync();
-    if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Response retrieve HTTP {(int)response.StatusCode}: {SafeBody(body)}");
-    return JsonNode.Parse(body)!.AsObject();
-}
-
-static async Task DeleteConversation(string endpoint, string conversation)
-{
-    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-    using var request = new HttpRequestMessage(HttpMethod.Delete, endpoint.TrimEnd('/') + $"/openai/v1/conversations/{Uri.EscapeDataString(conversation)}");
-    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AzCli.Token("https://ai.azure.com/.default"));
-    using var response = await http.SendAsync(request);
-    if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Conversation delete HTTP {(int)response.StatusCode}.");
-}
+static JsonArray RunHistory(JsonObject history) => history["data"]?.AsArray()
+    ?? throw new InvalidDataException("Native routine history has no data collection.");
 
 static string ResponseText(JsonObject response) => string.Concat((response["output"]?.AsArray() ?? new JsonArray())
     .SelectMany(item => item?["content"]?.AsArray() ?? new JsonArray())
     .Where(content => content?["type"]?.ToString() == "output_text").Select(content => content?["text"]?.ToString() ?? ""));
-
-static string SafeBody(string body)
-{
-    try { return JsonNode.Parse(body)?["error"]?["code"]?.ToString() ?? "service error"; }
-    catch { return "service error"; }
-}
-
-static StringContent JsonContent(JsonObject value) => new(value.ToJsonString(), Encoding.UTF8, "application/json");
 
 static async Task Save(JsonObject report)
 {
@@ -327,8 +289,30 @@ static async Task Save(JsonObject report)
     File.Move(temp, path, true);
 }
 
-void OfflineTests()
+async Task OfflineTests()
 {
+    var transport = new RoutineTestHandler();
+    var project = new NativeProject("https://offline.example/api/projects/p", "offline-token", transport);
+    foreach (var (method, route) in new[] {
+        (HttpMethod.Post, "conversations"), (HttpMethod.Get, "responses/r"), (HttpMethod.Delete, "conversations/c") })
+        await project.Send(method, NativeProject.AgentRoute("timer-agent", route));
+    if (transport.Paths.Count != 3 || transport.Paths.Any(path =>
+        !path.StartsWith("/api/projects/p/agents/timer-agent/endpoint/protocols/openai/", StringComparison.Ordinal)))
+        throw new InvalidDataException("Routine conversations and responses must use the same named-agent endpoint.");
+    transport.Status = System.Net.HttpStatusCode.NotFound;
+    await project.Send(HttpMethod.Delete, "routines/missing", allowNotFound: true);
+    await project.Send(HttpMethod.Delete, "agents/missing", allowNotFound: true);
+    await project.Send(HttpMethod.Post, "routines/missing/disable", new JsonObject(), allowNotFound: true);
+    foreach (var status in new[] { System.Net.HttpStatusCode.NotFound, System.Net.HttpStatusCode.Forbidden })
+    {
+        transport.Status = status;
+        try
+        {
+            await project.Send(HttpMethod.Delete, "agents/missing", allowNotFound: status != System.Net.HttpStatusCode.NotFound);
+            throw new InvalidDataException("Expected cleanup transport failure.");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains($"HTTP {(int)status}", StringComparison.Ordinal)) { }
+    }
     var instant = new DateTimeOffset(2026, 11, 3, 11, 0, 0, TimeSpan.Zero);
     var routine = RoutineBody("agent", "conv", instant, "creator");
     routine["name"] = "once";
@@ -346,6 +330,8 @@ void OfflineTests()
     var run = new JsonObject { ["phase"] = "completed", ["trigger_type"] = "timer", ["attempt_source"] = "timer_delivery",
         ["response_id"] = "resp", ["conversation_id"] = "conv" };
     VerifyRun(run);
+    var history = RunHistory(new JsonObject { ["data"] = new JsonArray(run.DeepClone()) });
+    VerifyRun(history.Single()!.AsObject());
     VerifyResponse(run, new JsonObject { ["id"] = "resp", ["status"] = "completed",
         ["conversation"] = new JsonObject { ["id"] = "conv" } }, "marker", "marker");
     ExpectFailure(() => VerifyRun(new JsonObject { ["phase"] = "completed", ["trigger_type"] = "timer",
@@ -362,13 +348,16 @@ static void ExpectFailure(Action action, string message)
     throw new InvalidDataException($"Expected failure containing '{message}'.");
 }
 
-sealed class NativeProject(string endpoint, string token)
+sealed class NativeProject(string endpoint, string token, HttpMessageHandler? handler = null)
 {
     private readonly Uri _endpoint = new(endpoint.TrimEnd('/') + "/");
+    public static string AgentRoute(string agent, string route)
+        => $"agents/{Uri.EscapeDataString(agent)}/endpoint/protocols/openai/{route}";
     public Task<JsonObject> Get(string path) => Send(HttpMethod.Get, path);
-    public async Task<JsonObject> Send(HttpMethod method, string path, JsonObject? payload = null)
+    public async Task<JsonObject> Send(HttpMethod method, string path, JsonObject? payload = null, bool allowNotFound = false)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        http.Timeout = TimeSpan.FromSeconds(90);
         var uri = new Uri(_endpoint, path.TrimStart('/'));
         var builder = new UriBuilder(uri);
         var query = System.Web.HttpUtility.ParseQueryString(builder.Query);
@@ -378,6 +367,7 @@ sealed class NativeProject(string endpoint, string token)
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (payload is not null) request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request);
+        if (allowNotFound && response.StatusCode == System.Net.HttpStatusCode.NotFound) return new JsonObject();
         var body = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode)
         {
@@ -387,6 +377,19 @@ sealed class NativeProject(string endpoint, string token)
             throw new InvalidOperationException($"Native project API {method} {path}: HTTP {(int)response.StatusCode}, {code}");
         }
         return body.Length == 0 ? new JsonObject() : JsonNode.Parse(body)!.AsObject();
+    }
+}
+
+sealed class RoutineTestHandler : HttpMessageHandler
+{
+    public System.Net.HttpStatusCode Status { get; set; } = System.Net.HttpStatusCode.OK;
+    public List<string> Paths { get; } = [];
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["api-version"] != "v1")
+            throw new InvalidDataException("Native routine transport requires API version v1.");
+        Paths.Add(request.RequestUri.AbsolutePath);
+        return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent("{}") });
     }
 }
 

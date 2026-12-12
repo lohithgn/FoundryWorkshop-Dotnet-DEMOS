@@ -39,6 +39,7 @@ dotnet run --file test_demo.cs
 dotnet restore deploy_lab.cs
 dotnet build deploy_lab.cs --no-restore
 dotnet run --file deploy_lab.cs -- --help
+dotnet run --file deploy_lab.cs -- --self-test
 ```
 
 After confirming subscription, location, user permissions, and charges, deploy
@@ -67,6 +68,11 @@ serialized. Outputs: `endpoint`, `deployment`, `projectEndpoint`,
 `applicationInsightsResourceId`, `workspaceId`, `policyAssignmentId`, `tenantId`.
 The demo loads the root runner's `.azure/deployment.json` format and/or common
 output-to-environment mappings. Resources remain deployed for presentation.
+
+The helper passes fresh deployment outputs to the live child process, overriding
+stale inherited project/model/telemetry values. The offline harness checks this
+mapping, named-agent invocation URLs, the ExternalAgents preview header, and
+logical-agent IDs (separate from version IDs) used for telemetry correlation.
 
 ## Native fleet, registration and telemetry
 

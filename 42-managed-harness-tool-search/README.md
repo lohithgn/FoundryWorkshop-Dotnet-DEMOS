@@ -32,6 +32,12 @@ dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
 ```
 
+Offline checks cover `toolbox_search` serialization, structured/JSON-text MCP
+results and MCP errors, Skills preview headers on JSON and multipart requests,
+and agent-scoped conversation/invocation/cleanup URLs with `api-version=v1`.
+Live harness requests use the named agent's project endpoint, not an account
+Responses request with an `agent-name` header.
+
 After an authorized deployment and configuration of the documented outputs:
 
 ```bash

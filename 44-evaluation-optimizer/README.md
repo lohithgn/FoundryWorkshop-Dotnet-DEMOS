@@ -33,6 +33,12 @@ dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
 ```
 
+Offline checks cover `scenario: evaluation` generation payloads, array-shaped
+tool definitions, project-scoped cloud evaluation versus account-scoped model
+inference, and a stage-only preflight failure overwriting an earlier PASS report
+with BLOCKED and a nonzero exit. Native generation uses `/data_generation_jobs`
+for submission, polling and cancellation.
+
 After an authorized deployment and configuration of the documented outputs, run
 the native service preflight and workflow:
 

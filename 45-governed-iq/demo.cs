@@ -21,7 +21,7 @@ if (ValidateArguments(args, ["--self-test", "--help", "-h"], ["--timeout"]) is {
     Environment.ExitCode = 2;
     return;
 }
-if (args.Contains("--self-test")) { OfflineTests(); return; }
+if (args.Contains("--self-test")) { await OfflineTests(); return; }
 if (args.Contains("--help") || args.Contains("-h"))
 {
     Console.WriteLine("Permission-native Blob/Search and Fabric data-agent smoke tests.\nUsage: dotnet run --file demo.cs -- [--timeout 600]");
@@ -53,7 +53,8 @@ try
         var setup = await SetupIq(api, config, timeout);
         report["nativeIQSetup"] = setup;
         using var source = await api.Request(HttpMethod.Get, config["storageEndpoint"]!.ToString()
-            + "/synthetic-restricted/restricted.txt", "https://storage.azure.com/.default");
+            + "/synthetic-restricted/restricted.txt", "https://storage.azure.com/.default",
+            headers: new Dictionary<string, string> { ["x-ms-version"] = "2023-11-03" });
         var sourceBytes = await source.Content.ReadAsByteArrayAsync();
         if (source.StatusCode != HttpStatusCode.OK || !Encoding.UTF8.GetString(sourceBytes).Contains(Marker, StringComparison.Ordinal))
             throw new InvalidOperationException($"Authorized synthetic source read HTTP {(int)source.StatusCode}; expected 200 and marker.");
@@ -153,8 +154,7 @@ static bool ContainsMarker(JsonNode result) => result.ToJsonString().Contains(Ma
 async Task<JsonObject> SetupIq(NativeApi api, JsonObject config, int timeout)
 {
     async Task<JsonObject> Search(HttpMethod method, string path, JsonObject? body = null)
-        => await api.Json(method, config["searchEndpoint"]!.ToString() + "/" + path,
-            "https://search.azure.com/.default", body, new Dictionary<string, string> { ["api-version"] = SearchVersion });
+        => await api.Search(method, config["searchEndpoint"]!.ToString(), path, SearchVersion, body);
     var content = await File.ReadAllBytesAsync(Path.Combine(lab, "data", "restricted.txt"));
     if (!Encoding.UTF8.GetString(content).Contains("SYNTHETIC WORKSHOP DATA", StringComparison.Ordinal))
         throw new InvalidDataException("Only synthetic assets may be uploaded.");
@@ -273,7 +273,7 @@ async Task<JsonObject> FabricSmoke(NativeApi api, JsonObject config)
     foreach (var (name, url, scope) in new[] {
         ("fabricCapacities", "https://api.fabric.microsoft.com/v1/capacities", "https://api.fabric.microsoft.com/.default"),
         ("powerBiCapacities", "https://api.powerbi.com/v1.0/myorg/capacities", "https://analysis.windows.net/powerbi/api/.default"),
-        ("armFabricCapacities", "https://management.azure.com/subscriptions/1217c203-6c76-47b4-b61c-9bba62dc8e02/providers/Microsoft.Fabric/capacities?api-version=2023-11-01", "https://management.azure.com/.default")
+        ("armFabricCapacities", FabricCapacityUrl(config["projectResourceId"]!.ToString()), "https://management.azure.com/.default")
     })
     {
         try { var payload = await api.Json(HttpMethod.Get, url, scope); probes[name] = new JsonObject { ["status"] = "PASS", ["count"] = payload["value"]?.AsArray().Count ?? 0 }; }
@@ -298,7 +298,7 @@ async Task<JsonObject> FabricSmoke(NativeApi api, JsonObject config)
     var project = new NativeProject(config["projectEndpoint"]!.ToString(), projectToken);
     var agent = await project.Send(HttpMethod.Post, "agents/synthetic-fabric-iq/versions",
         new JsonObject { ["definition"] = FabricDefinition(config["deployment"]!.ToString(), connection["id"]!.ToString()) });
-    var response = await OpenAI(config["endpoint"]!.ToString(), "responses", new JsonObject {
+    var response = await OpenAI(config["projectEndpoint"]!.ToString(), "responses", new JsonObject {
         ["tool_choice"] = "required", ["input"] = "Using the synthetic sales data, what is total revenue? Return the total."
     }, "synthetic-fabric-iq");
     var text = ResponseText(response);
@@ -313,15 +313,16 @@ async Task<JsonObject> FabricSmoke(NativeApi api, JsonObject config)
 
 async Task<JsonObject> OpenAI(string endpoint, string route, JsonObject body, string agent)
 {
-    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
-    using var request = new HttpRequestMessage(HttpMethod.Post, endpoint.TrimEnd('/') + "/openai/v1/" + route);
-    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AzCli.Token("https://ai.azure.com/.default"));
-    request.Headers.TryAddWithoutValidation("agent-name", agent);
-    request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
-    using var response = await http.SendAsync(request);
-    var text = await response.Content.ReadAsStringAsync();
-    if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Responses API HTTP {(int)response.StatusCode}; {ErrorCode(text)}");
-    return JsonNode.Parse(text)!.AsObject();
+    var project = new NativeProject(endpoint, await AzCli.Token("https://ai.azure.com/.default"));
+    return await project.Send(HttpMethod.Post, NativeProject.AgentRoute(agent, route), body);
+}
+
+static string FabricCapacityUrl(string projectResourceId)
+{
+    var parts = projectResourceId.Split('/', StringSplitOptions.RemoveEmptyEntries);
+    if (parts.Length < 2 || !parts[0].Equals("subscriptions", StringComparison.OrdinalIgnoreCase))
+        throw new ArgumentException("Project resource ID must contain its ARM subscription scope.");
+    return $"{Management}/subscriptions/{Uri.EscapeDataString(parts[1])}/providers/Microsoft.Fabric/capacities?api-version=2023-11-01";
 }
 
 static string ResponseText(JsonObject response) => string.Concat((response["output"]?.AsArray() ?? new JsonArray())
@@ -336,20 +337,32 @@ static string SafeError(Exception error)
     return $"{error.GetType().Name}; service body omitted";
 }
 
-static string ErrorCode(string body)
-{
-    try { return JsonNode.Parse(body)?["error"]?["code"]?.ToString() ?? "service error"; }
-    catch { return "service error"; }
-}
-
 async Task Save(string name, JsonObject report)
 {
     Directory.CreateDirectory(state);
     await File.WriteAllTextAsync(Path.Combine(state, name), report.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
 }
 
-void OfflineTests()
+async Task OfflineTests()
 {
+    var transport = new IqTestHandler();
+    var api = new NativeApi(transport, _ => Task.FromResult("offline-token"));
+    await api.Search(HttpMethod.Put, "https://offline.example", "knowledgesources/source", SearchVersion, new JsonObject());
+    await api.Json(HttpMethod.Put, "https://offline.example/connections/c", Management + "/.default", new JsonObject());
+    using (await api.Request(HttpMethod.Put, "https://offline.example/blob", "https://storage.azure.com/.default",
+        Encoding.UTF8.GetBytes("synthetic"), headers: new Dictionary<string, string> { ["Content-Type"] = "text/plain" })) { }
+    if (transport.Requests[0] != ("/knowledgesources/source", SearchVersion, "application/json")
+        || transport.Requests[1].ContentType != "application/json" || transport.Requests[2].ContentType != "text/plain")
+        throw new InvalidDataException("Search API version belongs in the query; JSON and explicit Blob content types must be preserved.");
+    var project = new NativeProject("https://offline.example/api/projects/p", "offline-token", transport);
+    await project.Send(HttpMethod.Post, NativeProject.AgentRoute("fabric", "responses"), new JsonObject());
+    if (transport.Requests.Last().Path != "/api/projects/p/agents/fabric/endpoint/protocols/openai/responses"
+        || transport.Requests.Last().Version != "v1")
+        throw new InvalidDataException("Fabric invocation must use its named-agent project endpoint.");
+    var capacityUrl = FabricCapacityUrl("/subscriptions/custom-sub/resourceGroups/demo/providers/Microsoft.CognitiveServices/accounts/a/projects/p");
+    if (!capacityUrl.Contains("/subscriptions/custom-sub/providers/Microsoft.Fabric/", StringComparison.Ordinal))
+        throw new InvalidDataException("Fabric capacity probe must follow the configured project subscription.");
+    ExpectFailure(() => FabricCapacityUrl("/resourceGroups/demo"), "subscription scope");
     var config = new JsonObject {
         ["endpoint"] = "https://synthetic.openai.azure.com", ["deployment"] = "gpt-4.1-mini",
         ["embeddingDeployment"] = "text-embedding-3-small", ["storageResourceId"] = "/subscriptions/s/resourceGroups/rg-foundry-governed-iq-demo/providers/Microsoft.Storage/storageAccounts/synthetic",
@@ -394,9 +407,13 @@ static void ExpectFailure(Action action, string message)
     throw new InvalidDataException($"Expected failure containing '{message}'.");
 }
 
-sealed class NativeApi
+sealed class NativeApi(HttpMessageHandler? handler = null, Func<string, Task<string>>? getToken = null)
 {
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(120) };
+    private readonly HttpClient _http = handler is null ? new() { Timeout = TimeSpan.FromSeconds(120) }
+        : new(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(120) };
+    public Task<JsonObject> Search(HttpMethod method, string endpoint, string path, string version, JsonObject? body = null)
+        => Json(method, endpoint.TrimEnd('/') + "/" + path, "https://search.azure.com/.default", body,
+            query: new Dictionary<string, string> { ["api-version"] = version });
     public async Task<HttpResponseMessage> Request(HttpMethod method, string url, string scope, byte[]? body = null,
         IDictionary<string, string>? headers = null, IDictionary<string, string>? query = null,
         IDictionary<string, string>? headersOverride = null, HttpStatusCode[]? allow = null)
@@ -410,8 +427,9 @@ sealed class NativeApi
             url = builder.Uri.ToString();
         }
         var token = headersOverride is not null && headersOverride.TryGetValue("Authorization", out var authorization)
-            ? authorization.Replace("Bearer ", "", StringComparison.Ordinal) : await AzCli.Token(scope);
-        var request = new HttpRequestMessage(method, url);
+            ? authorization.Replace("Bearer ", "", StringComparison.Ordinal)
+            : await (getToken ?? AzCli.Token)(scope);
+        using var request = new HttpRequestMessage(method, url);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         foreach (var (key, value) in headers ?? new Dictionary<string, string>())
             if (key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) continue;
@@ -423,6 +441,7 @@ sealed class NativeApi
             request.Content = new ByteArrayContent(body);
             if (headers?.TryGetValue("Content-Type", out var contentType) == true)
                 request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+            else request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         }
         var response = await _http.SendAsync(request);
         if (!response.IsSuccessStatusCode && !(allow?.Contains(response.StatusCode) ?? false))
@@ -446,12 +465,15 @@ sealed class NativeApi
     }
 }
 
-sealed class NativeProject(string endpoint, string token)
+sealed class NativeProject(string endpoint, string token, HttpMessageHandler? handler = null)
 {
     private readonly Uri _endpoint = new(endpoint.TrimEnd('/') + "/");
+    public static string AgentRoute(string agent, string route)
+        => $"agents/{Uri.EscapeDataString(agent)}/endpoint/protocols/openai/{route}";
     public async Task<JsonObject> Send(HttpMethod method, string path, JsonObject body)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        http.Timeout = TimeSpan.FromSeconds(120);
         var builder = new UriBuilder(new Uri(_endpoint, path.TrimStart('/')));
         var query = System.Web.HttpUtility.ParseQueryString(builder.Query);
         query["api-version"] = "v1";
@@ -463,6 +485,20 @@ sealed class NativeProject(string endpoint, string token)
         var text = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Native agent API HTTP {(int)response.StatusCode}: {NativeErrors.ErrorCode(text)}");
         return JsonNode.Parse(text)!.AsObject();
+    }
+}
+
+sealed class IqTestHandler : HttpMessageHandler
+{
+    public List<(string Path, string? Version, string? ContentType)> Requests { get; } = [];
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requests.Add((request.RequestUri!.AbsolutePath,
+            System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["api-version"],
+            request.Content?.Headers.ContentType?.MediaType));
+        if (request.Headers.Contains("api-version"))
+            throw new InvalidDataException("API version cannot be sent as an HTTP header.");
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
     }
 }
 

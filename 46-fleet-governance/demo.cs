@@ -25,7 +25,7 @@ if (ValidateArguments(args, ["--self-test", "--help", "-h"], ["--timeout"]) is {
     Environment.ExitCode = 2;
     return;
 }
-if (args.Contains("--self-test")) { OfflineTests(); return; }
+if (args.Contains("--self-test")) { await OfflineTests(); return; }
 if (args.Contains("--help") || args.Contains("-h"))
 {
     Console.WriteLine("Native two-project fleet inventory, telemetry correlation and isolated policy.\nUsage: dotnet run --file demo.cs -- [--timeout 600]");
@@ -218,12 +218,20 @@ async Task<List<JsonObject>> SetupAgents(JsonObject config)
             agentVersion = await project.Get($"agents/{Uri.EscapeDataString(name)}/versions/{Uri.EscapeDataString(version!)}");
         if (agentVersion["definition"]?["model"]?.ToString() != config["deployment"]?.ToString())
             throw new InvalidOperationException("Native agent model readback mismatch.");
-        saved.Add(new JsonObject { ["name"] = name, ["version"] = agentVersion["version"]?.DeepClone(),
-            ["id"] = existing?["id"]?.DeepClone() ?? agentVersion["id"]?.DeepClone(),
-            ["versionId"] = agentVersion["id"]?.DeepClone(), ["projectEndpoint"] = endpoint, ["projectResourceId"] = resourceId });
+        var logical = existing ?? await project.Get($"agents/{Uri.EscapeDataString(name)}");
+        saved.Add(AgentRecord(name, logical, agentVersion, endpoint, resourceId));
     }
     await Save("agents.json", new JsonObject { ["agents"] = ToJson(saved) });
     return saved;
+}
+
+static JsonObject AgentRecord(string name, JsonObject logical, JsonObject version, string endpoint, string resourceId)
+{
+    var logicalId = logical["id"]?.ToString();
+    if (string.IsNullOrEmpty(logicalId)) throw new InvalidDataException("Native logical agent ID is missing.");
+    return new JsonObject { ["name"] = name, ["version"] = version["version"]?.DeepClone(),
+        ["id"] = logicalId, ["versionId"] = version["id"]?.DeepClone(),
+        ["projectEndpoint"] = endpoint, ["projectResourceId"] = resourceId };
 }
 
 async Task<JsonObject> RegisterExternal(JsonObject config)
@@ -451,15 +459,8 @@ static double? Number(JsonNode? n) => double.TryParse(n?.ToString(), out var num
 
 async Task<JsonObject> OpenAI(string endpoint, string route, JsonObject payload, string agent)
 {
-    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
-    using var request = new HttpRequestMessage(HttpMethod.Post, endpoint.TrimEnd('/') + "/openai/v1/" + route);
-    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AzCli.Token("https://ai.azure.com/.default"));
-    request.Headers.TryAddWithoutValidation("agent-name", agent);
-    request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
-    using var response = await http.SendAsync(request);
-    var text = await response.Content.ReadAsStringAsync();
-    if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Responses API HTTP {(int)response.StatusCode}; {NativeErrors.ErrorCode(text)}");
-    return JsonNode.Parse(text)!.AsObject();
+    var project = new NativeProject(endpoint);
+    return await project.Send(HttpMethod.Post, NativeProject.AgentRoute(agent, route), payload);
 }
 
 static string ResponseText(JsonObject response) => string.Concat((response["output"]?.AsArray() ?? new JsonArray())
@@ -473,8 +474,25 @@ async Task Save(string filename, JsonObject value)
         value.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
 }
 
-void OfflineTests()
+async Task OfflineTests()
 {
+    var transport = new FleetTestHandler();
+    var project = new NativeProject("https://offline.example/api/projects/p", transport, () => Task.FromResult("offline-token"));
+    await project.Send(HttpMethod.Post, "agents/external/versions", new JsonObject {
+        ["definition"] = new JsonObject { ["kind"] = "external", ["otel_agent_id"] = "registered.id" } });
+    await project.Get("agents/external");
+    await project.Send(HttpMethod.Post, NativeProject.AgentRoute("prompt", "responses"), new JsonObject());
+    if (transport.Paths.Last() != "/api/projects/p/agents/prompt/endpoint/protocols/openai/responses")
+        throw new InvalidDataException("Fleet prompt invocations must use named-agent routing.");
+    var saved = AgentRecord("a", new JsonObject { ["id"] = "logical-id" },
+        new JsonObject { ["id"] = "version-id", ["version"] = "1" }, "https://offline.example/api/projects/p", "p1");
+    var linked = Correlate(new JsonArray(new JsonObject { ["projectResourceId"] = "p1", ["agents"] = new JsonArray(
+        new JsonObject { ["name"] = "a", ["telemetryId"] = "logical-id" }) }),
+        new JsonArray(new JsonObject { ["ProjectId"] = "p1", ["AgentName"] = "a", ["RunId"] = "offline",
+            ["OtelAgentId"] = saved["id"]!.DeepClone(), ["Traces"] = 1 }), "offline");
+    if (saved["versionId"]?.ToString() != "version-id" || (int?)linked[0]["traceCount"] != 1)
+        throw new InvalidDataException("New agents must correlate by logical ID, not their version ID.");
+    ExpectFailure(() => AgentRecord("a", new JsonObject(), new JsonObject { ["id"] = "version-id" }, "", ""), "logical agent ID");
     if (data["projects"]!.AsArray().Count != 2 || data["agents"]!.AsArray().Count != 2
         || data["label"]?.ToString() != "SYNTHETIC WORKSHOP DATA")
         throw new InvalidDataException("Fleet fixture must retain two synthetic projects and agents.");
@@ -546,24 +564,42 @@ sealed class NativeApi
     }
 }
 
-sealed class NativeProject(string endpoint)
+sealed class NativeProject(string endpoint, HttpMessageHandler? handler = null, Func<Task<string>>? getToken = null)
 {
     private readonly Uri _endpoint = new(endpoint.TrimEnd('/') + "/");
+    public static string AgentRoute(string agent, string route)
+        => $"agents/{Uri.EscapeDataString(agent)}/endpoint/protocols/openai/{route}";
     public Task<JsonObject> Get(string path) => Send(HttpMethod.Get, path);
     public async Task<JsonObject> Send(HttpMethod method, string path, JsonObject? payload = null)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        http.Timeout = TimeSpan.FromSeconds(120);
         var builder = new UriBuilder(new Uri(_endpoint, path.TrimStart('/')));
         var query = System.Web.HttpUtility.ParseQueryString(builder.Query);
         query["api-version"] = "v1";
         builder.Query = query.ToString();
         using var request = new HttpRequestMessage(method, builder.Uri);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AzCli.Token("https://ai.azure.com/.default"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer",
+            getToken is not null ? await getToken() : await AzCli.Token("https://ai.azure.com/.default"));
+        request.Headers.TryAddWithoutValidation("Foundry-Features", "ExternalAgents=V1Preview");
         if (payload is not null) request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Native project API {method} {path}: HTTP {(int)response.StatusCode}, code={NativeErrors.ErrorCode(text)}");
         return text.Length == 0 ? new JsonObject() : JsonNode.Parse(text)!.AsObject();
+    }
+}
+
+sealed class FleetTestHandler : HttpMessageHandler
+{
+    public List<string> Paths { get; } = [];
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Headers.GetValues("Foundry-Features").Single() != "ExternalAgents=V1Preview"
+            || System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["api-version"] != "v1")
+            throw new InvalidDataException("External-agent registration/access requires its native preview header and API version.");
+        Paths.Add(request.RequestUri.AbsolutePath);
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{}") });
     }
 }
 

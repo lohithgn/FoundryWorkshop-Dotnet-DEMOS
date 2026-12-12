@@ -44,6 +44,12 @@ dotnet build deploy_lab.cs --no-restore
 dotnet run --file deploy_lab.cs -- --help
 ```
 
+Offline transport checks cover Search API-version query parameters, JSON content
+types, caller-supplied Blob content types and agent-scoped Fabric invocations.
+Blob bearer reads send an explicit service version; ARM Fabric capacity probes
+use the subscription in the configured project resource ID, not a fixed tenant's
+historical deployment.
+
 After confirming subscription, location, user permissions, and charges, deploy
 using the standalone ownership-checked helper. `--infra-only` still creates
 billable Azure resources; without it, the helper also runs live gates:

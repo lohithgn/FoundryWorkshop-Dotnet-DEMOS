@@ -63,6 +63,10 @@ still fail explicitly.
 From this lab directory, restore/build and exercise the safe help path, then run
 the offline regression harness:
 
+The harness includes fake-transport regressions for defaults propagation and all
+three transport attempts, in addition to analyzer and committed-asset contracts.
+It makes no Azure requests.
+
 ```bash
 dotnet restore demo.cs
 dotnet build demo.cs --no-restore

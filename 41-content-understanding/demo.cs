@@ -26,7 +26,7 @@ if (ValidateArguments(args, ["--self-test", "--help", "-h", "--preflight"], ["--
 }
 if (args.Contains("--self-test"))
 {
-    RunOfflineTests();
+    await RunOfflineTests();
     return;
 }
 
@@ -324,7 +324,7 @@ static async Task<JsonObject> ConfigureDefaults(CuClient client, JsonObject depl
     var deadline = DateTimeOffset.UtcNow.AddSeconds(180);
     while (true)
     {
-        using var response = await client.Request(HttpMethod.Patch, "defaults", Encoding.UTF8.GetBytes(new JsonObject { ["modelDeployments"] = deployments }.ToJsonString()), "application/json", [HttpStatusCode.BadRequest]);
+        using var response = await client.Request(HttpMethod.Patch, "defaults", Encoding.UTF8.GetBytes(new JsonObject { ["modelDeployments"] = deployments.DeepClone() }.ToJsonString()), "application/json", [HttpStatusCode.BadRequest]);
         if (!response.IsSuccessStatusCode) {
             var body = await response.Content.ReadAsStringAsync();
             var error = JsonNode.Parse(body)?["error"]?["innererror"];
@@ -377,8 +377,29 @@ static async Task WriteJson(string path, JsonNode value)
     File.Move(temporary, path, true);
 }
 
-void RunOfflineTests()
+async Task RunOfflineTests()
 {
+    var transport = new CuTestHandler();
+    using var http = new HttpClient(transport);
+    var retryDelays = 0;
+    var client = new CuClient("https://offline.example", http, () => Task.FromResult("offline-token"),
+        _ => { retryDelays++; return Task.CompletedTask; });
+    transport.Failures = 2;
+    using (await client.Request(HttpMethod.Get, "defaults")) { }
+    if (transport.Attempts != 3 || retryDelays != 2)
+        throw new InvalidDataException("CU must make three transport attempts with one backoff per retry.");
+    transport.Failures = 3;
+    transport.Attempts = 0;
+    try { using var unexpected = await client.Request(HttpMethod.Get, "defaults"); throw new InvalidDataException("Expected transport failure."); }
+    catch (InvalidOperationException error) when (error.Message.Contains("three real attempts", StringComparison.Ordinal)) { }
+    if (transport.Attempts != 3) throw new InvalidDataException("Final CU transport failure must follow three attempts.");
+    transport.Failures = 0;
+    transport.Attempts = 0;
+    transport.DefaultsNotReady = true;
+    var deployments = new JsonObject { ["gpt-4.1"] = "workshop-model" };
+    await ConfigureDefaults(client, deployments);
+    if (transport.Attempts != 2 || deployments.Parent is not null)
+        throw new InvalidDataException("Defaults propagation retry must not reparent the deployment settings.");
     var document = AnalyzerSchema("document", "gpt-5.2", "text-embedding-3-large");
     var audio = AnalyzerSchema("audio", "gpt-5.2", "text-embedding-3-large");
     ValidateAnalyzer(document, document);
@@ -482,7 +503,7 @@ static JsonObject ResultFixture(string modality = "document")
         ["result"] = new JsonObject { ["apiVersion"] = ApiVersion, ["contents"] = new JsonArray(content) } };
 }
 
-sealed class CuClient(string endpoint, HttpClient http)
+sealed class CuClient(string endpoint, HttpClient http, Func<Task<string>>? getToken = null, Func<TimeSpan, Task>? delay = null)
 {
     private const string ApiVersion = "2025-11-01";
     private readonly Uri _endpoint = new(endpoint.TrimEnd('/') + "/");
@@ -497,7 +518,8 @@ sealed class CuClient(string endpoint, HttpClient http)
         var uri = uriBuilder.Uri;
         if (uri.Scheme != "https" || !string.Equals(uri.Host, _endpoint.Host, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Refusing to send Entra token to an untrusted operation URL.");
-        var token = await AzCli.Run("account", "get-access-token", "--scope", "https://cognitiveservices.azure.com/.default", "--query", "accessToken", "-o", "tsv");
+        var token = getToken is not null ? await getToken()
+            : await AzCli.Run("account", "get-access-token", "--scope", "https://cognitiveservices.azure.com/.default", "--query", "accessToken", "-o", "tsv");
         HttpResponseMessage? response = null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -518,12 +540,11 @@ sealed class CuClient(string endpoint, HttpClient http)
                     or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
                     || attempt == 2) break;
             }
-            catch (HttpRequestException error) when (attempt < 2)
+            catch (HttpRequestException error)
             {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt + 1)));
-                if (attempt == 1) throw new InvalidOperationException($"CU {method} {uri.AbsolutePath}: transport failed after three real attempts: {error.Message}", error);
+                if (attempt == 2) throw new InvalidOperationException($"CU {method} {uri.AbsolutePath}: transport failed after three real attempts: {error.Message}", error);
             }
-            if (attempt < 2) await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt + 1)));
+            if (attempt < 2) await (delay ?? Task.Delay)(TimeSpan.FromSeconds(Math.Pow(2, attempt + 1)));
         }
         if (response is null) throw new InvalidOperationException("Content Understanding request returned no response.");
         var responseStatus = response.StatusCode;
@@ -534,6 +555,29 @@ sealed class CuClient(string endpoint, HttpClient http)
             throw new InvalidOperationException($"CU HTTP {(int)responseStatus}: {text[..Math.Min(text.Length, 2500)]}");
         }
         return response;
+    }
+}
+
+sealed class CuTestHandler : HttpMessageHandler
+{
+    public int Attempts { get; set; }
+    public int Failures { get; set; }
+    public bool DefaultsNotReady { get; set; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Attempts++;
+        if (Attempts <= Failures) throw new HttpRequestException("offline transport failure");
+        if (request.Method == HttpMethod.Patch)
+        {
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
+            if (body["modelDeployments"]?["gpt-4.1"]?.ToString() != "workshop-model")
+                throw new InvalidDataException("Defaults retry lost the deployment mapping.");
+        }
+        var retry = DefaultsNotReady && Attempts == 1;
+        return new HttpResponseMessage(retry ? HttpStatusCode.BadRequest : HttpStatusCode.OK) {
+            Content = new StringContent(retry
+                ? """{"error":{"innererror":{"code":"DeploymentIdNotFound","message":"OpenAI deployment 'workshop-model' does not exist"}}}"""
+                : "{}") };
     }
 }
 
