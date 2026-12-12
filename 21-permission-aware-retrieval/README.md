@@ -9,8 +9,8 @@ document ACL feature, and not proof that two invented names authenticate.
 ## .NET 10 file-based runner
 
 `demo.cs` is the primary runner; it uses Azure CLI tokens and service REST APIs, with no
-NuGet library dependencies. The retained `demo.py`, `test_demo.py`, and `requirements.txt`
-are transitional Python references/compatibility path; they remain unchanged.
+NuGet library dependencies. .NET 10 file-based C# is the lab workflow; no .NET live Azure
+validation is claimed by this README.
 
 Run from this directory. The local NuGet config keeps this package-free runner's restore
 independent of user-level package-source settings:
@@ -38,7 +38,7 @@ offline test command never calls Azure or accepts a synthetic identity as live p
 
 - Azure CLI/Bicep, an Azure subscription and two different test **users
   in the same tenant**. Use synthetic documents and dedicated accounts where possible.
-- Python 3.10+ and `requirements.txt` are needed only for the transitional Python runner.
+- .NET 10 SDK.
 - The presenter/backend deployer needs resource creation and role-assignment rights
   (e.g. Contributor plus User Access Administrator). Register
   `Microsoft.CognitiveServices` and `Microsoft.Search` if needed.
@@ -58,7 +58,7 @@ offline test command never calls Azure or accepts a synthetic identity as live p
   direct Search access in an application relying on this filter.
 
 From this directory, establish separate sessions (these setup logins are interactive;
-the Python and C# runners themselves are not):
+the C# runner itself is not):
 
 ```sh
 mkdir -p .dotnet-home
@@ -205,7 +205,7 @@ sessions are process-scoped and disconnected on exit; Azure CLI logins are uncha
 
 Give the temporary password to the intended test user through an approved secure
 channel. That user must change it and complete any required MFA registration,
-then perform the separate Azure CLI login shown above and pass `demo.py --preflight`.
+then perform the separate Azure CLI login shown above and pass `dotnet run --file demo.cs -- --preflight`.
 These helpers are **not** a live two-user retrieval test. No live provisioning or
 PIM activation is performed by the offline tests. When done, deactivate the PIM role
 through the portal (or let its approved duration expire), and have an authorized
@@ -213,9 +213,7 @@ administrator remove only the dedicated account you created.
 
 ## Standalone deploy/run
 
-The Python venv/pip commands are not needed by the primary C# runner. `requirements.txt`
-and the Python entrypoint remain transitional; use the following C# flow after creating
-the Azure resources:
+Use the following C# flow after creating the Azure resources:
 
 ```sh
 export RG=rg-lab21
@@ -236,7 +234,6 @@ DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-re
 Run `DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight` **before
 deployment** for the primary runner. It authenticates both real users and checks the
 optional group without provisioning anything or calling Search/model inference.
-`python3 demo.py --preflight` remains available as the transitional Python equivalent.
 Missing two-user setup produces an explicit preflight error, never a fake access proof.
 These outputs match root `deploy.cs`; it must inherit `AZURE_TENANT_ID` and
 `SECOND_AZURE_CONFIG_DIR` and invoke this preflight before provisioning this lab.
@@ -302,7 +299,6 @@ credential and the caller's effective document access are deliberately separate.
 
 ```sh
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
-python3 -m unittest -v test_demo.py
 mkdir -p .azure
 az bicep build --file infra/main.bicep --stdout > .azure/template.json
 ```
@@ -314,7 +310,7 @@ Search request shape and trusted filter, group validation, public/restricted ACL
 extractive quote validation and Bicep region behavior. It uses mocked HTTP responses;
 it makes no Graph, Search or inference calls. **Offline fixtures are not live
 authentication or access-control proof.**
-The Python test file and dependency list are transitional and remain untouched. Only an
+Only an
 actual two-user cloud run can verify tenant setup and Search enforcement.
 
 The provisioning helpers also have standalone offline PowerShell tests (no Graph
@@ -343,7 +339,7 @@ does not stop Search service costs: delete this lab's dedicated resource group.
 ```sh
 az group delete --name "$RG" --yes --no-wait
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az logout
-rm -rf .identity-b .azure .venv __pycache__
+rm -rf .identity-b .azure
 unset SECOND_AZURE_CONFIG_DIR RESTRICTED_GROUP_ID
 ```
 

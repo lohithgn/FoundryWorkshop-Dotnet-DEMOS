@@ -84,4 +84,4 @@ $password = $null
 Write-Host "Agent ID: $($agent.id)"
 Write-Host "Blueprint client ID: $($blueprint.appId)"
 Write-Host "IDs saved to $statePath. The one-day secret is only in this process environment."
-Write-Host "Continue deployment and run Python in this PowerShell session. Do not enable tracing or transcription."
+Write-Host "Continue deployment and run the demo in this PowerShell session. Do not enable tracing or transcription."

@@ -3,10 +3,12 @@
 A standalone Foundry lab: reuse a version-pinned **instructional skill**, execute
 Python in **native Code Interpreter's cloud sandbox**, and download a real report
 and PNG chart. No local analysis or fabricated-artifact fallback exists.
-The primary local harness is now the **.NET 10 C# file app `demo.cs`**. Cloud
+The local harness is the **.NET 10 C# file app `demo.cs`**. Cloud
 Python execution remains native Code Interpreter, not a local Python wrapper.
-`demo.py`, `test_demo.py` and `requirements.txt` are untouched **transitional
-Python** entry points.
+
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 ## What happens
 
@@ -56,7 +58,7 @@ native tool. No local subprocess execution, Toolbox, MCP, or hosted agent is use
 - Both preview Skills operations and native Code Interpreter, container
   creation/content/deletion and Responses agent references must be supported by
   your Foundry project/region/model. SDK method availability alone does not
-  establish service support. `allow_preview=True` enables preview headers.
+  establish service support. The harness sends the preview feature header.
 
 The C# file app pins `Azure.Identity` 1.17.1 for `AzureCliCredential` and uses
 native REST for Skills, agent versions and the project OpenAI-compatible API.
@@ -71,11 +73,8 @@ Both carry `Foundry-Features: Skills=V1Preview`. Agent definitions use
 `agent_reference`, and cited container-file content use the project's
 `/openai/v1` prefix. There is no cross-lab include or Python process.
 
-The transitional Python SDK types/signatures were checked with `azure-ai-projects==2.7.0`
-and its transitive `openai==3.35.1` in offline validation. The Projects dependency
-owns the compatible OpenAI range; do not independently install an incompatible
-OpenAI major version. Some current Learn examples use auto-created containers;
-this lab uses the SDK-supported explicit container ID so its sandbox can be
+Some current Learn examples use auto-created containers;
+this lab uses an explicit container ID so its sandbox can be
 deleted even if inference fails. Unsupported explicit containers or other
 preview routes fail visibly; no auto-container or local fallback is attempted.
 
@@ -84,7 +83,8 @@ disabled in Bicep. Public networking is enabled for workshop convenience.
 GlobalStandard processing may occur outside the resource region. Only synthetic
 data is uploaded. The harness is noninteractive once Azure CLI login is available.
 
-**Live retries on 2026-11-09:** deployment, skill upload and native sandbox calls
+**Historical Python live retries on 2026-11-09** (pre-migration Python harness;
+not .NET evidence): deployment, skill upload and native sandbox calls
 completed, but an initial response omitted execution logs. After explicitly
 including Code Interpreter outputs, the next response returned real logs and
 calculated the expected totals, but the model did not print the required marker;
@@ -99,7 +99,7 @@ deletion support.
 
 ## Deploy and run
 
-The unchanged root deployment runner remains transitional Python:
+From the repository root, the shared runner deploys and runs this lab:
 
 ```bash
 az login
@@ -157,8 +157,6 @@ dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file demo.cs -- -
 Help and malformed arguments never construct a credential or make network calls.
 Malformed arguments exit 2; service, validation and cleanup-only failures exit 1.
 The Entra scope is `https://ai.azure.com/.default`, never key authentication.
-For the transitional Python harness only, use a virtual environment,
-`python -m pip install -r requirements.txt`, then `python demo.py`.
 
 Default: verified downloads remain in memory and are discarded at exit.
 `--save-artifacts` retains **only verified user artifacts** in this lab's

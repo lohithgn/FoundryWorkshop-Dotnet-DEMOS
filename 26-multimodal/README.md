@@ -33,8 +33,7 @@ can pass `principalType=ServicePrincipal` and the **service principal object ID*
 (Enterprise application), not the app/client ID or app-registration object ID.
 Allow a few minutes for RBAC propagation.
 
-`demo.py`, `test_demo.py`, and `requirements.txt` remain unchanged as transitional
-compatibility files for the existing Python runner. Use the C# file-based apps below.
+Use the .NET 10 file-based C# apps below.
 
 From this directory, verify the subscription's region, model/version and
 GlobalStandard availability before deployment. This model must support **both

@@ -17,16 +17,13 @@ Offline token-flow and Graph mocks do not establish a successful Agent ID login
 or live inference. Complete the tenant setup below before attempting a live run;
 see [recorded test results](../tests.md).
 
-The runnable .NET 10 file-based counterparts are `demo.cs`, `deploy_lab.cs`,
-`cleanup.cs`, and `test_demo.cs`. The original Python files remain unchanged for
-the staged migration; the PowerShell identity setup and Bicep template are shared.
-**Transitional Python documentation:** Python-only commands below are retained
-for the repository-wide runner and do not validate the .NET apps.
+The runnable .NET 10 file-based apps are `demo.cs`, `deploy_lab.cs`,
+`cleanup.cs`, and `test_demo.cs`, alongside the PowerShell identity setup and
+Bicep template.
 
 ## Prerequisites
 
 - .NET 10 SDK, Azure CLI with Bicep, and **PowerShell 7** (`pwsh`).
-- Python 3.10+ is needed only for the retained Python entry points.
 - A tenant with Entra Agent ID enabled and permission to create blueprints and
   agents, for example **Agent ID Developer**.
 - An administrator able to consent to the explicit Graph delegated scopes in
@@ -109,18 +106,11 @@ dotnet run --file demo.cs --
 The C# entry point performs the same blueprint-to-child two-stage token exchange
 and sends the child token as a bearer credential to the account-scoped Foundry
 chat-completions endpoint. It does not fall back to the presenter identity or
-account keys. The Python entry point remains available during migration:
-
-```powershell
-python3 -m venv .venv
-./.venv/bin/python -m pip install -r requirements.txt
-./.venv/bin/python demo.py
-```
+account keys.
 
 The demo prints the blueprint and agent IDs, requests a blueprint exchange token
 using `fmi_path`, exchanges it for the **child's** Cognitive Services token, and
-passes that token to the model endpoint. Python uses the Agent Framework OpenAI
-client; C# sends the equivalent single-turn chat-completions request directly.
+passes that token to the model endpoint as a single-turn chat-completions request.
 Foundry authorizes the request using the agent's account-scoped role. Raw tokens
 are not displayed.
 Open **Entra ID -> Agents** in the admin center to show the real blueprint,
@@ -141,12 +131,11 @@ dotnet build test_demo.cs
 dotnet run --file test_demo.cs
 ```
 
-The equivalent retained Python checks and Bicep validation are:
+Bicep validation:
 
 ```powershell
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-./.venv/bin/python -m unittest discover -s . -p 'test_*.py' -v
 ```
 
 The .NET tests cover the two-stage token flow, credential errors, request

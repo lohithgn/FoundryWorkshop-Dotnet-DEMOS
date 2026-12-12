@@ -8,10 +8,9 @@ Here, the historical workshop label "WebIQ" means Foundry's built-in **Web Searc
 tool, not the separate [Microsoft Web IQ APIs](https://learn.microsoft.com/web-iq/resources/faq)
 or a private enterprise search integration.
 
-> **Migration transition:** Use the .NET 10 commands below. Original Python files
-> and requirements are temporarily retained unchanged for the root runner while
-> issue #1 integrates the lab conversions. Historical live results below are from
-> the Python version and are not .NET live validation.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Historical live
+> results below are Python-era evidence and do not validate the .NET port; no .NET
+> live Azure validation is claimed.
 
 ## Infrastructure and prerequisites
 
@@ -191,7 +190,7 @@ cleanup. Nine offline tests and Bicep build/lint passed separately.
 Ignored evidence is retained in `.azure/live-default-2026-10-26.log`,
 `.azure/live-custom-2026-10-26.log`, and `.azure/live-2026-10-26.json`.
 The previous lab deployment had been deleted; the new group remains deployed.
-Its state is recorded for the staged Python cleanup helper; use the .NET
+Its state was recorded by the former Python deploy helper; use the .NET
 `cleanup.cs` only for records created by the C# deploy helper.
 
 ## Cleanup

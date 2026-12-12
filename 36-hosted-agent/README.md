@@ -13,10 +13,13 @@ agent identity, and routes requests through an authenticated Invocations endpoin
 using container protocol **2.0.0**. There is no legacy application deployment or
 local workflow fallback. The sample is framework-independent custom code.
 
-## .NET 10 file-based counterpart
+## .NET 10 file-based apps
 
-Requires the .NET 10 SDK. The `.cs` files are independent .NET 10 file-based applications; no project,
-solution, or Python wrapper is used. The C# runtime uses the official
+> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
+> Azure validation is claimed.
+
+Requires the .NET 10 SDK. The `.cs` files are independent .NET 10 file-based applications; no project
+or solution file is used. The C# runtime uses the official
 `Azure.AI.AgentServer.Invocations` SDK (protocol 2.0.0), listens on port **8088**,
 requires Foundry's authenticated `x-agent-user-id` for state partitioning, forwards
 the platform call ID and client headers, and uses `DefaultAzureCredential` for
@@ -55,10 +58,8 @@ available. Its .NET 10 SDK stage publishes the file app without AOT; the ASP.NET
 version, waits for provisioning, grants its service-created identity the existing
 telemetry role, and reads back the authenticated Invocations route.
 
-The original `runtime/Dockerfile`, Python sources, and requirements remain
-unchanged for the **transitional Python compatibility path**. The C# publisher
-explicitly selects the .NET Dockerfile; it never packages or launches Python.
-No Bicep or hosting topology changes are required.
+`runtime/Dockerfile.net10` is the hosted-runtime packaging; the publisher passes
+it explicitly to the ACR build. No Bicep or hosting topology changes are required.
 
 To check the container locally when Docker is available:
 
@@ -82,8 +83,8 @@ dotnet run --file ui.cs -- --port 8036
 
 Unqualified `deploy_lab.cs` runs offline tests, provisions infrastructure, publishes
 the .NET image, and runs live gates. `--infra-only` skips publication and live gates.
-The demo publishes if its matching agent manifest is missing, like the transitional
-Python entry point; all non-help demo commands can incur charges.
+The demo publishes if its matching agent manifest is missing; all non-help demo
+commands can incur charges.
 
 The simple UI shows the actual quote, model response IDs, function call ID,
 cloud sandbox instance, session marker/counter, and trace ID. A repeated session
@@ -91,9 +92,9 @@ retains its filesystem state; a new session starts independently. These are two
 sessions of the same authenticated presenter, **not a two-user isolation test**.
 The live gate also requires actual ingested Azure Monitor telemetry.
 
-## Transitional Python prerequisites
+## Prerequisites
 
-- Python 3.10+, Azure CLI with Bicep, and `az login` as a user who can create
+- .NET 10 SDK, Azure CLI with Bicep, and `az login` as a user who can create
   resources and role assignments in the selected subscription.
 - Hosted-agent availability in `eastus2`, GPT-5.4 mini Global Standard quota
   (10 capacity units), and permission to run Azure Container Registry Tasks.
@@ -104,14 +105,12 @@ Azure builds the Linux/AMD64 image using ACR Tasks: **local Docker is not needed
 No API keys, registry admin credentials, or user tokens are baked into the image.
 The browser never receives an Azure access token.
 
-## Transitional Python deploy and test
+## Deploy and test
 
 From this directory:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python deploy_lab.py --prefix rg-foundry
+dotnet run --file deploy_lab.cs -- --prefix rg-foundry
 ```
 
 Only resource group **rg-foundry-hosted-agent-demo** is deployed. The command
@@ -135,18 +134,18 @@ az group create --name rg-foundry-hosted-agent-demo --location eastus2 --tags ma
 To retest the persistent deployed version without rebuilding:
 
 ```bash
-.venv/bin/python -m unittest -v
-.venv/bin/python demo.py --live-test
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs -- --live-test
 ```
 
-To publish changes to the runtime, run `.venv/bin/python demo.py --publish`
+To publish changes to the runtime, run `dotnet run --file demo.cs -- --publish`
 before retesting. Publishing a version is a paid cloud build and deployment,
 not part of an ordinary UI request.
 
-## Transitional Python UI
+## UI
 
 ```bash
-.venv/bin/python ui.py
+dotnet run --file ui.cs
 ```
 
 Open **http://127.0.0.1:8036**:

@@ -5,10 +5,9 @@ ask two questions, retain its actual answers and stored response IDs, and evalua
 the question/answer pairs using `builtin.coherence`. Print run metadata, result counts, and per-item
 scores. This is not a local string comparison presented as a Foundry evaluation.
 
-> **Migration note:** Python sources and requirements are temporarily retained
-> unchanged for the repository-wide runner. Use the .NET 10 file-app commands;
-> Python instructions in the historical record are transitional until issue #1
-> completes the shared-runner cutover.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence in the historical record does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 Restore and build each .NET 10 file app from this folder:
 
@@ -134,8 +133,7 @@ dotnet run --file cleanup.cs --
 
 The standalone .NET cleanup command is `dotnet run --file cleanup.cs --`; it
 deletes only the recorded, ownership-checked resource group. Do not run deployment
-or cleanup without separate authorization. The retained Python lifecycle files
-are transitional compatibility only.
+or cleanup without separate authorization.
 
 Generation and judge requests are billed. Both project and presenter RBAC may
 need time to propagate after deployment. Use **projectEndpoint**, not the

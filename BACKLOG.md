@@ -9,14 +9,11 @@ See the [catalog](./demos.md) for what each lab actually demonstrates.
 
 ## .NET 10 migration integration gate
 
-The shared runner and offline harness are being prepared as .NET 10 file-based
-apps. Final integration depends on merged lab conversion issues #2, #3, #4, #5,
-#8, #9, and #11; this migration is not complete until every lab entrypoint and
-offline test is integrated and validated. Lab 36 remains blocked by its
-unchanged `runtime/Dockerfile` (`python:3.12-slim`, `agent.py` entrypoint): the
-hosted .NET agent requires explicit maintainer authorization for the necessary
-packaging exception. A human must request/complete the independent final review
-and perform the protected merge.
+All lab conversion issues (#2, #3, #4, #5, #8, #9, and #11) are merged, and the
+shared runner and offline harness are .NET 10 file-based apps. Python sources,
+requirements files, and lab 36's Python-only `runtime/Dockerfile` were removed in
+the final cutover; lab 36's hosted runtime is packaged by `runtime/Dockerfile.net10`.
+Python-era evidence below is historical. Live .NET verification has not been run.
 
 ## F000 - Microsoft Foundry: Model basics
 

@@ -54,10 +54,8 @@ dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 20 --de
 
 `--demo` accepts a demo number or exact folder name and can be repeated. Selected
 demos run in numeric order; prerequisites for unselected demos are not required.
-During the staged conversion, selected labs must have both `demo.cs` and
-`test_demo.cs`; missing C# entrypoints fail before Azure commands. The root
-Python runner and tests remain only as a temporary compatibility bridge until
-all lab conversions are integrated and the final Python inventory is verified.
+Selected labs must have both `demo.cs` and `test_demo.cs`; missing C#
+entrypoints fail before Azure commands. No Python runtime is required.
 Lab 0 submits a real asynchronous batch and polls for up to two minutes. If it
 is still pending, the runner exits nonzero, preserving the job ID for resumption;
 follow [lab 0's instructions](./0-model-basics/README.md) rather than submitting
@@ -382,7 +380,7 @@ dotnet run --file test_deploy.cs
 These shared tests check discovery, configuration and deployment contracts;
 they do not call live Azure services. Each lab's `test_*.cs` apps can be run with
 `dotnet run --file <test-file>.cs` from its folder. The .NET 10 shared runner
-harness has 16 passing offline checks; no Azure deployment or live workload was
+harness has 20 passing offline checks; no Azure deployment or live workload was
 run for this migration. Historical Python baseline results remain in
 [verification results](./tests.md) and do not count as .NET passes.
 

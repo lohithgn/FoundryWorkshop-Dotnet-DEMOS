@@ -1,8 +1,8 @@
 # Human approval before a tool action
 
-> **Migration note:** The Python entry point and `requirements.txt` remain unchanged
-> temporarily for the root runner. They are transitional compatibility files; use
-> the .NET 10 file-based app below for this lab.
+> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
+> app below. Any Python-era evidence in this README is historical and does not validate
+> the .NET port.
 
 A Foundry model proposes a **synthetic** workshop booking through function
 calling. The application, not the model, validates the proposal and owns the

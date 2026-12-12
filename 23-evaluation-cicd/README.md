@@ -14,8 +14,7 @@ rejects fenced or malformed responses rather than silently normalizing them.
 
 `demo.cs` is the primary standalone runner. It uses Azure CLI authentication and
 Foundry REST APIs for agent versions, Responses, and cloud evaluations; no NuGet
-libraries are required. The retained Python files and `requirements.txt` are transitional
-and unchanged. Both the scoped `workflow.yml` sample and the installed
+libraries are required. .NET 10 file-based C# is the lab workflow. Both the scoped `workflow.yml` sample and the installed
 `.github/workflows/foundry-evaluation.yml` use the same .NET restore/build/test/run
 sequence. The root offline harness checks that the two workflows stay identical.
 
@@ -41,10 +40,9 @@ offline-only and never authenticates or creates cloud resources.
 
 ## Deploy / run
 
-Azure CLI with Bicep, `az login`, quota for `gpt-4.1-mini` in the deployment region,
+.NET 10 SDK, Azure CLI with Bicep, `az login`, quota for `gpt-4.1-mini` in the deployment region,
 resource/role assignment privileges, and Foundry cloud evaluation availability
-are required for the C# runner. Python 3.10+ and `requirements.txt` are retained only
-for the transitional Python path below. Commands run from this directory:
+are required for the C# runner. Commands run from this directory:
 
 The template creates the model deployment before the project to avoid concurrent
 account writes failing with ARM `RequestConflict`.
@@ -234,19 +232,16 @@ az bicep build --file infra/main.bicep --stdout > /dev/null
 The C# test harness is the current offline test command. It verifies the Foundry auth
 scope, agent/Responses/evaluation REST request shapes, result matching, failure/timeout
 gates, release regression behavior and failed-report artifact serialization using mocked
-HTTP only. It makes no cloud calls. The unchanged Python test suite remains a
-transitional reference, not the primary .NET validation command. Workflow parity
+HTTP only. It makes no cloud calls. Workflow parity
 is also checked by the root `test_deploy.cs` harness. Root runner needs only standard
 `endpoint`/`deployment`/`projectEndpoint` mappings.
 
-The transitional Python path uses the Foundry `azure-ai-projects==2.7.0` evaluation API.
 The C# runner uses Azure CLI OAuth and the supported Foundry REST endpoints. Cloud
 evaluation availability is regional and preview behavior may change. Public
 Azure endpoints and public networking only. GPT-4.1-mini `2025-04-14` uses
 GlobalStandard capacity 10 in East US 2 by default; processing may leave that region.
-Project operations in the Python path use `DefaultAzureCredential`; ensure it selects
-the principal granted Foundry User rather than an unrelated configured
-environment/workload identity. The C# path uses the current Azure CLI login. A three-item dataset is illustrative,
+The C# path uses the current Azure CLI login; ensure it selects the principal granted
+Foundry User. A three-item dataset is illustrative,
 not a comprehensive release certification. No retry masks judge/infra errors.
 Each run incurs model generation and cloud judge token/evaluation costs; no hosted
 container or private endpoint is provisioned. GitHub Actions minutes/artifact

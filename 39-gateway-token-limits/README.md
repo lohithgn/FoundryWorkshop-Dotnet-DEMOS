@@ -38,7 +38,7 @@ There are no API keys, APIM subscriptions or secrets in code/logs.
 
 From the repository root: `dotnet run --file deploy.cs -- --demo 39`.
 From the lab folder, the standalone alternative is
-`python3 deploy_lab.py --prefix rg-foundry`.
+`dotnet run --file deploy_lab.cs -- --prefix rg-foundry`.
 
 For manual ARM deployment only, group creation must include:
 
@@ -49,7 +49,7 @@ az group create --name rg-foundry-gateway-token-limits-demo --location eastus2 -
 Do not create an unrecorded group before running standalone: it creates fresh
 groups itself and refuses to adopt an unowned group.
 
-Prerequisites for this transitional Python runner: Python 3.10+, signed-in
+Prerequisites: .NET 10 SDK (10.0.300+), signed-in
 Azure CLI user; resource/role-assignment
 creation and ARM policy-read/**write** permissions for the per-run counter reset,
 APIM Developer availability in `eastus2`, and
@@ -60,16 +60,13 @@ serialized. ARM uses Cognitive Services `2025-06-01` and APIM `2024-05-01`;
 model inference uses `2024-10-21`. This standalone gateway does not depend
 on preview Foundry portal gateway APIs.
 
-The root command above and `deploy_lab.py` continue to use the Python
-implementation during this transition.
-
 The ownership-safe standalone runner defaults to `rg-foundry-student-*`; use
 `--prefix rg-foundry` for the recorded presentation group. Unowned/unrecorded
 group reuse is refused; owned groups receive the required security tags again.
 
 Root mappings: `endpoint` → `AZURE_OPENAI_ENDPOINT`,
 `deployment` → `AZURE_OPENAI_DEPLOYMENT`, optional
-`gatewayEndpoint` → `AI_GATEWAY_ENDPOINT`. `demo.py` loads its own ignored
+`gatewayEndpoint` → `AI_GATEWAY_ENDPOINT`. `demo.cs` loads its own ignored
 `.azure/deployment.json`; recorded gateway outputs override inherited environment.
 Deployment metadata follows `{subscription, resourceGroup, outputs}`.
 
@@ -89,7 +86,7 @@ detected by the run-ID gate and fail rather than share or misattribute counters.
 Leave resources deployed for presentation; delete afterwards:
 
 ```bash
-.venv/bin/python -m unittest -v
+dotnet run --file test_demo.cs
 az group delete --name rg-foundry-gateway-token-limits-demo --yes --no-wait
 ```
 
@@ -127,7 +124,7 @@ builds/lints Bicep without deploying; Azure CLI with Bicep is still required.
 The live C# app uses Azure CLI user tokens for ARM
 (`https://management.azure.com/`) and inference
 (`https://cognitiveservices.azure.com/`), and performs the same privileged
-per-run ARM policy rotation and exact service-side evidence checks as the Python
+per-run ARM policy rotation and exact service-side evidence checks as the former Python
 runner. These are live paid service requests. This conversion ran no live
 deployment or gateway/model workload; offline results are not live enforcement
 evidence.

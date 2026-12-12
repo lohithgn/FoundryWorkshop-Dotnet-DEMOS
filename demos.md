@@ -161,7 +161,7 @@ A description is not a claim that every preview or tenant-dependent gate passed.
 
 36. Microsoft Foundry - Your custom code on the hosted agent runtime
 
-   **Migration blocker:** The committed `runtime/Dockerfile` remains based on `python:3.12-slim` and starts `agent.py`. Running the converted .NET hosted agent under that image conflicts with the unchanged-infrastructure requirement; maintainer authorization for the exact packaging exception is required before changing the container setup. Until resolved, this lab retains a Python runtime and the collection migration is incomplete.
+   **Hosted runtime packaging:** The C# hosted agent (`runtime/agent.cs`) is packaged by `runtime/Dockerfile.net10`; the former Python-only `runtime/Dockerfile` was removed in the final cutover. No Python runtime remains. Live .NET hosted-runtime validation has not been run.
 
    **What the lab does:** Builds a custom container in Azure Container Registry and deploys a persistent Foundry hosted agent using the current automatic-provisioning API and Invocations container protocol 2.0.0. GPT-5.4 mini proposes a read-only pricing call; cloud code validates and executes it, then independently verifies the model's structured answer against the actual tool result. A local UI displays real response/tool/trace IDs and hosted session state. Live gates require correct prices, same-session continuity, independent-session state, and ingested Azure Monitor telemetry. The workflow never runs in the UI process; this is not a two-user authorization or load test. [Lab instructions](./36-hosted-agent/README.md) | [Implementation](./36-hosted-agent/demo.cs)
 

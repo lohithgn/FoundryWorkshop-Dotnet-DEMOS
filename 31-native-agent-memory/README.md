@@ -5,9 +5,10 @@
 `demo.cs` is the primary, genuine C# file app, pinned to `Azure.Identity` **1.17.0**.
 It calls the same native Foundry REST contract directly with `HttpClient`; no
 Python process, project/solution file, local memory substitute, or cross-lab include
-is involved. `demo.py`, its requirements/tests, and the shared Python deployment
-runner remain **transitional compatibility paths**, unchanged. Python commands
-below document that transitional path; use the C# commands here for this lab.
+is involved.
+
+> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
+> Azure validation is claimed.
 
 From this folder (Azure CLI sessions and configuration are the same as below):
 
@@ -135,7 +136,7 @@ trusted backend input; this lab deliberately does not send it.
 
 ## Prerequisites and authentication-only preflight
 
-- Python 3.10+, Azure CLI with Bicep, and two **different real Entra users in the
+- .NET 10 SDK, Azure CLI with Bicep, and two **different real Entra users in the
   same tenant** able to acquire delegated Graph tokens and call `/me`.
 - Deployment permissions including role assignment creation.
 - A region with preview Memory Store support and quota for GPT-4.1-mini
@@ -158,10 +159,7 @@ export SECOND_AZURE_CONFIG_DIR="$PWD/.azure/user2"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions
 # In that second login, select the OTHER real user.
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py --preflight
+dotnet run --file demo.cs -- --preflight
 ```
 
 Protect both CLI caches; do not commit or share them. `--preflight` authenticates
@@ -179,7 +177,7 @@ identity variables and use the existing runner:
 dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 31
 ```
 
-The root runner automatically runs `demo.py --preflight` before provider
+The root runner automatically runs `demo.cs --preflight` before provider
 registration or resource-group changes. The explicit preflight above is also
 useful for checking authentication independently. Other provisioning tools must
 run it explicitly before deployment: the live entry point cannot undo
@@ -190,7 +188,7 @@ accepts `principalId` and `location` and returns `endpoint`, `deployment`,
 Standalone deployment, from this folder:
 
 ```bash
-python demo.py --preflight
+dotnet run --file demo.cs -- --preflight
 RG=rg-foundry-native-agent-memory-demo
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
@@ -201,7 +199,7 @@ az deployment group create --name lab31 --resource-group "$RG" \
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.deployment.value -o tsv)
 export AZURE_OPENAI_EMBEDDING_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.embeddingDeployment.value -o tsv)
-python demo.py
+dotnet run --file demo.cs
 ```
 
 The Bicep template disables API keys, enables public networking for the workshop,
@@ -211,11 +209,8 @@ IDs, temporary resource IDs, preferences and actual returned usage are printed.
 
 ## Limits, errors and costs
 
-This is preview software pinned to `azure-ai-projects==2.7.0`. The SDK's update
-poller returns `MemoryStoreUpdateCompletedResult.memory_operations` directly,
-not an extra `.result` wrapper; operation kinds are `create`/`update`/`delete`.
-The installed SDK wire-format tests cover the actual message serialization,
-polling and deserialization, not just hand-written stand-in payloads.
+This is preview software called through the native REST contract described
+above; memory operation kinds are `create`/`update`/`delete`.
 
 - A successful run makes **five model response requests**, two native extraction
   operations, and multiple native searches. Extraction and search can incur chat
@@ -226,10 +221,10 @@ polling and deserialization, not just hand-written stand-in payloads.
   memory quality or universal isolation benchmark.
 - Extraction and each search-state wait are bounded to **180 seconds**;
   Foundry HTTP reads and OpenAI requests to **60 seconds**, connections to
-  **15 seconds** for the project client. Native SDK poller timeout is a wait
+  **15 seconds** for the project client. The update polling timeout is a wait
   bound, not server-side cancellation; a cloud update can still be in flight
   when cleanup starts. Network operations/cleanup can extend total elapsed time.
-- Automatic SDK HTTP retries are disabled. No inference/search error is treated
+- Automatic HTTP retries are disabled. No inference/search error is treated
   as empty memory. Failed, superseded, empty or incomplete extraction, wrong
   scope, leaked code, invalid JSON, wrong answer, deletion rejection, timeout or
   cleanup failure exits nonzero. 403/RBAC propagation, 429/quota, unsupported
@@ -241,14 +236,13 @@ polling and deserialization, not just hand-written stand-in payloads.
 ## Offline validation versus live verification
 
 ```bash
-python -m unittest discover -s . -p 'test_demo.py' -v
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep lint --file infra/main.bicep
 ```
 
-Tests are offline: actual SDK model instances, mocked service boundaries, and
-the installed SDK's real native-memory operations through an in-memory HTTP
-transport. They check extraction, independent conversations/no history replay,
+Tests are offline: production native-memory REST calls run through an in-memory
+HTTP handler at mocked service boundaries. They check extraction, independent conversations/no history replay,
 scopes, native search, forgetting, failure handling and cleanup. They do **not**
 prove live extraction quality, identity permissions or Foundry availability.
 No Azure deployment or paid request was used to validate this implementation.

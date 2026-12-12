@@ -5,9 +5,7 @@ which underlying model actually answered each request. Model router chooses a
 model based on the prompt; the C# code never chooses an underlying model.
 Allow about 3-5 minutes to present after provisioning.
 
-> **Migration transition:** Use the .NET 10 commands below. Original Python files
-> and requirements are temporarily retained unchanged for the root runner while
-> issue #1 integrates the lab conversions; they are not the current lab commands.
+> **Migration status:** .NET 10 file-based C# is the lab workflow.
 
 ## What gets deployed
 

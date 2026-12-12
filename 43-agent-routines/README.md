@@ -1,9 +1,8 @@
 # 43 — Native one-time agent routines
 
-> **Migration status:** .NET 10 file-based C# is the current lab workflow.
-> Original Python sources and requirements are retained unchanged temporarily
-> for staged root-runner integration. Python-era evidence below is historical
-> and does not validate the .NET port; no .NET live Azure validation is claimed.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 > **Current strict live status: BLOCKED.** The final root replay failed native
 > agentic-token issuance despite explicit creator dispatch identity and ready,

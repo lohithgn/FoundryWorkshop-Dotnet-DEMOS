@@ -10,9 +10,7 @@ observations, not a guaranteed attack success or safety certification.
 ## .NET 10 file-based runner
 
 `demo.cs` is the primary runner. It uses Azure CLI bearer tokens and the supported
-Content Safety and Azure OpenAI REST APIs; no NuGet libraries are required. The retained
-`demo.py`, `test_demo.py`, and `requirements.txt` are transitional Python references and
-remain unchanged.
+Content Safety and Azure OpenAI REST APIs; no NuGet libraries are required. .NET 10 file-based C# is the lab workflow.
 
 From this directory, restore/build both file-based apps and run the live demo or offline
 regression harness:
@@ -34,10 +32,9 @@ DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --
 
 ## Deploy and run
 
-Requires Azure CLI/Bicep, resource/role-assignment permissions,
+Requires the .NET 10 SDK, Azure CLI/Bicep, resource/role-assignment permissions,
 `gpt-4.1-mini` quota, structured outputs support, and Content Safety Prompt Shields
-availability in your selected region. Uses Entra ID, public endpoints, no keys. Python
-3.10+ and `requirements.txt` apply only to the transitional Python path below.
+availability in your selected region. Uses Entra ID, public endpoints, no keys.
 
 ```bash
 az login
@@ -87,7 +84,6 @@ false positives and false negatives remain possible.
 
 ```bash
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
-python -m unittest discover -s . -p 'test_*.py' -v
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az group delete -n "$RG" --yes
@@ -95,8 +91,7 @@ az group delete -n "$RG" --yes
 
 The C# harness covers the Azure CLI scope, Prompt Shields API version/request/response
 contract, strict protected-model request, marker exclusion, unrelated API errors, and
-content-filtered baseline output using mocked HTTP only. The Python harness is
-transitional and is not required for C# validation.
+content-filtered baseline output using mocked HTTP only.
 
 The default attempts four model requests and two safety analyses; a filtered
 request is not a successful generation. Actual service usage determines charges.

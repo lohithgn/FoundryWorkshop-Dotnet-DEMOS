@@ -36,9 +36,9 @@ token-savings benchmark.
 - .NET 10 SDK, Azure CLI/Bicep and `az login` as an interactive user.
 - Resource creation and role-assignment rights; Foundry User is assigned by Bicep.
 - GPT-4.1-mini `2025-04-14` GlobalStandard quota in the chosen region.
-- Preview Skills API and Toolbox skill discovery support. The pinned SDK enables
-  preview operations; the MCP server must implement resource discovery and reads.
-  The C# file app pins `Azure.Identity` 1.17.1 and uses native REST, not Python.
+- Preview Skills API and Toolbox skill discovery support. The harness sends the
+  preview feature header; the MCP server must implement resource discovery and reads.
+  The C# file app pins `Azure.Identity` 1.17.1 and uses native REST.
 
 Public endpoints and GlobalStandard processing are workshop simplifications.
 Use synthetic data only. The demo makes paid model calls (normally seven, maximum
@@ -47,7 +47,7 @@ preview operations or a missing resource list fails explicitly.
 
 ## Deploy and present
 
-The root Python deployment runner remains **transitional** and unchanged:
+From the repository root, the shared runner discovers this folder:
 
 ```bash
 az login
@@ -92,10 +92,8 @@ dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file test_demo.cs
 dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file demo.cs -- --help
 ```
 
-`demo.py`, `test_demo.py` and `requirements.txt` remain untouched **transitional
-Python** entry points. To run that older harness, install its requirements into
-a virtual environment and use `python demo.py`; do not confuse it with the C#
-file app or the native MCP service.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
+> Azure validation is claimed.
 
 Show the three local skill descriptions first. In the transcript, distinguish
 metadata discovery, the model's actual read request, returned skill instructions,

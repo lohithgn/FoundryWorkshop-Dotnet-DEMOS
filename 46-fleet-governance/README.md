@@ -1,9 +1,8 @@
 # 46 — Native two-project fleet governance
 
-> **Migration status:** .NET 10 file-based C# is the current lab workflow.
-> Original Python sources and requirements are retained unchanged temporarily
-> for staged root-runner integration. Python-era evidence below is historical
-> and does not validate the .NET port; no .NET live Azure validation is claimed.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 >
 > **Historical Python status: API workflow PASS; Operate portal NOT_VERIFIED.**
 > Defender/Purview remain OPTIONAL_NOT_CONFIGURED. Cloud API/trace/policy evidence

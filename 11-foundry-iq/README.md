@@ -10,9 +10,9 @@ using its REST API pattern with a much smaller, synthetic dataset. The three
 documents are included directly in the script, so no downloads are needed.
 It uses the real managed knowledge-base API, **not a local RAG imitation**.
 
-> **Migration note:** Python sources and requirements are temporarily retained
-> unchanged for the repository-wide runner. Use the .NET 10 file-app commands;
-> Python runner references are transitional until issue #1 completes integration.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 Restore and build each .NET 10 file app from this folder:
 
@@ -109,8 +109,7 @@ choose another supported Search region if Azure rejects provisioning.
 An existing Search service cannot be moved to a different region in place:
 use a new dedicated resource group when changing its region.
 
-The root runner supports the same override. This Python command is transitional
-until the shared runner in issue #1 is converted:
+The root runner supports the same override:
 
 ```bash
 dotnet run --file deploy.cs -- --demo 11 --location eastus2 --search-location westus2
@@ -153,7 +152,7 @@ index/source/base; resources remain available for inspection. The API decides
 how to plan a query: multiple subqueries are not guaranteed for every question.
 Missing grounding evidence or reported retrieval errors fail explicitly.
 
-### Historical live verification on 2026-10-26 (before adding the project)
+### Historical live verification on 2026-10-26 (Python-era, before adding the project)
 
 Deployed to `rg-foundry-foundry-iq-demo` with Foundry in East US 2 and Basic
 Search in West US 2. Both resources reached `Succeeded`; Search is running with

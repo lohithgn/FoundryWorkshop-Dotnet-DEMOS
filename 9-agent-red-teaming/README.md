@@ -21,9 +21,6 @@ access.
 Bicep creates one Foundry account, project, `gpt-4.1-mini` deployment
 (`2025-04-14`, Global Standard), presenter RBAC, and project identity RBAC.
 It disables keys and uses public endpoints. No hosted agent or UI is needed.
-The original Python files remain unchanged for staged migration.
-**Transitional Python documentation:** Any Python commands retained below are
-for the repository-wide runner only; they do not validate the .NET apps.
 
 Run commands from this folder:
 

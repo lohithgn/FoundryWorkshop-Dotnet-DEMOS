@@ -6,10 +6,8 @@ Redis**, using a Foundry embeddings deployment to find similar prompts.
 The application sends normal chat requests; it contains no cache, vector
 comparison, Redis client, or embedding calls.
 
-> **Migration note:** The Python files and requirements are temporarily retained
-> unchanged for the repository-wide Python runner. Use the .NET 10 commands below;
-> the Python instructions are transitional until the integration issue removes
-> that compatibility path.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Any Python-era
+> evidence below is historical and does not validate the .NET port.
 
 Restore and build each .NET 10 file app from this folder:
 
@@ -266,8 +264,8 @@ az group delete --name "$RESOURCE_GROUP" --yes
 `dotnet run --file deploy_lab.cs -- --help`, `dotnet run --file demo.cs -- --help`,
 and `dotnet run --file cleanup.cs -- --help` are safe help-only smoke checks.
 Do not run deployment or cleanup commands without authorization for their Azure
-side effects. The legacy `python3 ../deploy.py --demo 7` root-runner command is
-transitional and is not the .NET validation path.
+side effects. From the repository root, the shared runner equivalent is
+`dotnet run --file deploy.cs -- --demo 7`.
 
 - [APIM semantic caching setup and supported tiers](https://learn.microsoft.com/azure/api-management/azure-openai-enable-semantic-caching)
 - [Semantic cache lookup policy](https://learn.microsoft.com/azure/api-management/llm-semantic-cache-lookup-policy)

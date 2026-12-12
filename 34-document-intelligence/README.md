@@ -18,14 +18,16 @@ After deploying the unchanged infrastructure and signing in with `az login`,
 `dotnet run --file demo.cs` sets up the persistent agent and connection and runs
 the paid quality gate. `dotnet run --file demo.cs -- --ask-only --repetitions 1`
 reuses the existing agent/connection. Configuration, ARM/Foundry token audiences,
-PDF evidence gates and `.azure/quality-report.json` match the Python demo.
-The C# app calls native Foundry/ARM REST APIs; extraction still runs in the
+PDF evidence gates and `.azure/quality-report.json` are unchanged from the
+original lab. The C# app calls native Foundry/ARM REST APIs; extraction still runs in the
 unchanged Azure Function using real Document Intelligence, not local simulation.
 No live Azure validation was performed for this migration.
 
-The Python files, requirements and Python commands below remain **transitional
-compatibility** for staged root-runner integration; they are not needed to run
-the .NET app. Node.js tooling and infrastructure are unchanged.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
+
+Node.js tooling and infrastructure are unchanged.
 Lab-local Git attributes preserve the original PDF bytes on Windows; line-ending
 conversion would invalidate their cross-reference offsets and reproducibility.
 
@@ -78,7 +80,7 @@ To reproduce the PDFs deterministically after intentionally editing the manifest
 ```bash
 cd 34-document-intelligence
 node tools/generate-samples.js
-.venv/bin/python -m unittest -v
+dotnet run --file test_demo.cs
 ```
 
 The generator requires no npm packages. Store the regenerated PDFs with the
@@ -91,7 +93,7 @@ tool, usable from the portal **without a local function-call loop**.
 
 ## Prerequisites and costs
 
-- Python 3.10+, Node.js 22+ (offline tool tests), Azure CLI and Bicep.
+- .NET 10 SDK, Node.js 22+ (offline tool tests), Azure CLI and Bicep.
 - `az login` as a user allowed to create resources, assign roles, read Function
   host keys, create project connections and create/invoke Foundry agents.
 - East US 2 Document Intelligence S0 availability and `gpt-4.1-mini`
@@ -124,17 +126,15 @@ az login
 dotnet run --file deploy.cs -- --demo 34
 ```
 
-The shared runner discovers the lab, builds/lints Bicep, installs its isolated
-dependencies, runs Python and Node tests, deploys resources and runs the live
+The shared runner discovers the lab, builds/lints Bicep, builds the C# app, runs its
+C# offline tests, deploys resources and runs the live
 quality gate. It saves outputs and live logs under this lab's ignored `.azure/`.
 
 Alternatively, deploy manually:
 
 ```bash
 cd 34-document-intelligence
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m unittest -v
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az group create --name rg-foundry-document-intelligence-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
@@ -144,7 +144,7 @@ az deployment group create --name document-intelligence-demo \
   --template-file infra/main.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query properties.outputs -o json > .azure/deployment.json
-.venv/bin/python demo.py
+dotnet run --file demo.cs
 ```
 
 For manual deployment, register `Microsoft.CognitiveServices`, `Microsoft.Web`,
@@ -175,10 +175,10 @@ and `WORKSHOP_TOOL_ENDPOINT`.
 Recheck the already saved agent/connection without changing either:
 
 ```bash
-.venv/bin/python demo.py --ask-only --repetitions 1
+dotnet run --file demo.cs -- --ask-only --repetitions 1
 ```
 
-There is no local tool execution in this mode. Python only sends requests and
+There is no local tool execution in this mode. The C# app only sends requests and
 assesses the returned cloud tool evidence. The portal may render JSON differently;
 the machine-readable contract is tested through the same saved agent.
 
@@ -200,7 +200,8 @@ The gate requires:
 - Strict seven-key agent JSON, matching the actual tool operation and values.
 - Two independent requests per document by default, all must pass.
 
-The expanded twelve-PDF corpus passed the shared deployment command on
+**Historical Python evidence (pre-migration Python harness; not .NET
+evidence):** the expanded twelve-PDF corpus passed the shared deployment command on
 2026-10-27: **12/12 direct analyses, 24/24 cloud agent requests and 96/96 agent
 field comparisons**. All 36 operations had distinct service IDs and matching
 repository PDF hashes. All six missing-total agent cases required review;
@@ -210,7 +211,7 @@ The saved agent is now **version 2**, with all twelve document IDs independently
 read back. Throttling was handled by bounded retries; the final workflow exited
 0 with no unhandled application errors.
 
-The initial two-document version was live-tested on 2026-10-27, including
+The initial two-document version was live-tested with the Python harness on 2026-10-27, including
 two direct extractions and four cloud agent cases. A separate six-request
 ask-only run also passed: **10/10 agent requests, 40/40 ground-truth field
 comparisons**, with correct missing-total review in all five relevant requests.

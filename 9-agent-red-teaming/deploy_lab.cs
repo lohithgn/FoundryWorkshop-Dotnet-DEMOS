@@ -63,7 +63,7 @@ public static class AgentRedTeamingDeployLab
 
     public static void ValidateInputs(string directory)
     {
-        foreach (var path in new[] { "infra/main.bicep", "requirements.txt", "demo.cs", "test_demo.cs", "cleanup.cs" })
+        foreach (var path in new[] { "infra/main.bicep", "demo.cs", "test_demo.cs", "cleanup.cs" })
             if (!File.Exists(Path.Combine(directory, path)))
                 throw new FileNotFoundException($"Missing lab input: {path}");
     }

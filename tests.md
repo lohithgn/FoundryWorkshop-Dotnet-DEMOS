@@ -11,6 +11,28 @@ The documentation review on 2026-11-03 reconciled existing evidence; it did not
 redeploy resources or repeat paid live tests. The later recovery checks below
 include new live executions and supersede older results for those runs.
 
+## Final .NET cutover, 2026-12-12
+
+- **Main integrated:** all lab PRs (#6, #7, #10, #12, #13, #14, #15) are merged;
+  lab-folder content from those PRs is retained. Runner-command conflicts in
+  labs 38-46 were resolved by keeping the lab README and adding the shared
+  `dotnet run --file deploy.cs -- --demo N` invocation.
+- **Python removed:** every tracked `.py` file had a C# counterpart; all 142
+  `.py` files, 49 `requirements*.txt` files and lab 36's Python-only
+  `runtime/Dockerfile` were removed. Lab 36's hosted runtime is packaged by
+  the existing `runtime/Dockerfile.net10`. Active Python instructions were
+  replaced; Python-era results below stay labeled as historical evidence.
+- **Repairs:** lab 9's deploy helper no longer requires `requirements.txt`;
+  lab 10's training JSONL is written with LF (Windows previously produced CRLF
+  and a different SHA-256 than the frozen manifest); lab 8's mock Responses
+  reply uses the REST `output[]` shape the app parses; labs 10 and 41 add
+  `.gitattributes` so hash-pinned fixtures keep their bytes on Windows.
+- **Offline passed (.NET SDK 10.0.405, Windows):** root `deploy.cs` and
+  `test_deploy.cs` build, 20/20 root checks and `--help` pass; every lab
+  file-app entry point builds and every lab `test_*.cs` harness passes.
+- **Live not run:** no Azure resource operations or paid workload requests.
+  No .NET live result is claimed for any lab.
+
 ## Shared runner integration preparation, 2026-12-12
 
 - **Offline passed:** .NET SDK 10.0.405 built `deploy.cs` and `test_deploy.cs`;

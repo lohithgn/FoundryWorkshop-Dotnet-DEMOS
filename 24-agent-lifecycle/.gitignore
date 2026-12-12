@@ -1,4 +1,2 @@
-.venv/
 .azure/
-__pycache__/
 lifecycle-report.json

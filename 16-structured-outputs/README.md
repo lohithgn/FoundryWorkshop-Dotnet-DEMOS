@@ -1,8 +1,8 @@
 # 16 — Prompt design and structured outputs
 
-> **Migration note:** The Python entry point and `requirements.txt` remain unchanged
-> temporarily for the root runner. They are transitional compatibility files; use
-> the .NET 10 file-based app below for this lab.
+> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
+> app below. Any Python-era evidence in this README is historical and does not validate
+> the .NET port.
 
 Extract category, priority, and a short summary from four labeled synthetic
 support tickets. Compare instructions alone, few-shot examples, and real

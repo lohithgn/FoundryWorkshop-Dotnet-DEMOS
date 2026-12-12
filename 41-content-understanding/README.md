@@ -1,9 +1,8 @@
 # Lab 41: GA schema-based Content Understanding
 
-> **Migration status:** .NET 10 file-based C# is the current lab workflow.
-> Original Python sources and requirements are retained unchanged temporarily
-> for the staged root-runner integration; Python-era evidence below is historical
-> and does not validate the .NET port. No .NET live Azure validation is claimed.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 Uses **native Azure Content Understanding GA API `2025-11-01`**, not Document
 Intelligence `prebuilt-invoice` and not an LLM guessing from a local PDF.

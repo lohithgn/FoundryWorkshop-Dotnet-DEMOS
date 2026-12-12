@@ -1,9 +1,8 @@
 # 45 — Permission-native Foundry IQ + Fabric IQ
 
-> **Migration status:** .NET 10 file-based C# is the current lab workflow.
-> Original Python sources and requirements are retained unchanged temporarily
-> for staged root-runner integration. Python-era evidence below is historical
-> and does not validate the .NET port; no .NET live Azure validation is claimed.
+> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> evidence below is historical and does not validate the .NET port; no .NET live
+> Azure validation is claimed.
 
 > **Historical Python full-lab status: BLOCKED.** Native Blob permission checks passed,
 > but no second real user or enabled/licensed synthetic Fabric environment was
