@@ -228,7 +228,7 @@ override the failed step. Environment approval is essential for same-repo PRs to
 ## Offline validation / limitations / costs
 
 ```bash
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
 az bicep build --file infra/main.bicep --stdout > /dev/null
 ```
 
