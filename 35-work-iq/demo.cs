@@ -45,6 +45,7 @@ internal static class Demo
     internal sealed record Config(string TenantId, string Deployment, string ProjectResourceId,
         string ProjectEndpoint, string ConnectionId);
     internal sealed record Actor(string UserId, string UserPrincipalName);
+    internal sealed class ConsentRequired(string message) : Exception(message);
     internal sealed record Binding(string Tenant, Actor Actor, string Project, string Connection,
         string Agent, string Version, string QuestionSha256);
     internal enum TokenAudience { Arm, Foundry, Graph }
@@ -191,6 +192,20 @@ internal static class Demo
         })
     };
 
+    internal static string AgentVersion(JsonNode agent, bool existing)
+    {
+        var version = (existing ? agent["versions"]?["latest"]?["version"] : agent["version"])?.GetValue<string>();
+        return !string.IsNullOrWhiteSpace(version) ? version :
+            throw new InvalidOperationException("Foundry returned no agent version.");
+    }
+
+    internal static void CheckAgentVersion(JsonNode agent, Config config, string version)
+    {
+        if (agent["version"]?.GetValue<string>() != version ||
+            !JsonNode.DeepEquals(agent["definition"], AgentDefinition(config)))
+            throw new InvalidOperationException("Saved agent version does not match the lab's identity-only definition.");
+    }
+
     internal static void CheckConnection(JsonNode? response, Config config)
     {
         if (response?["properties"] is not JsonObject props)
@@ -299,7 +314,7 @@ internal static class Demo
             if (records[0][key] is null || !JsonNode.DeepEquals(records[0][key], records[1][key]))
                 throw new InvalidOperationException("Isolation reports must test the same tenant, agent version and connection.");
         var actors = records.Select(r => r["actor"]?["user_id"]?.GetValue<string>()).ToArray();
-        if (string.IsNullOrWhiteSpace(actors[0]) || actors[0] == actors[1])
+        if (actors.Any(string.IsNullOrWhiteSpace) || string.Equals(actors[0], actors[1], StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Two different authenticated users are required.");
         var responseIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in records)
@@ -453,6 +468,11 @@ internal static class Demo
             await RunLiveAsync(config, options.AskOnly, options.Resume, options.ShowConsent, options.Repetitions);
             return 0;
         }
+        catch (ConsentRequired e)
+        {
+            Console.Error.WriteLine(e.Message);
+            return 2;
+        }
         catch (Exception e)
         {
             Console.Error.WriteLine(e.Message);
@@ -485,7 +505,11 @@ internal static class Demo
                     new JsonObject { ["name"] = Agent, ["definition"] = AgentDefinition(config) });
                 agent = await SendJsonAsync(http, create, HttpStatusCode.Created);
             }
-            var version = agent["version"]?.GetValue<string>() ?? agent["latest_version"]?.GetValue<string>() ?? "1";
+            var version = AgentVersion(agent, askOnly);
+            using var readVersion = Request(HttpMethod.Get,
+                config.ProjectEndpoint + "/agents/" + Uri.EscapeDataString(Agent) + "/versions/" +
+                Uri.EscapeDataString(version) + "?api-version=" + ApiVersion, token);
+            CheckAgentVersion(await SendJsonAsync(http, readVersion), config, version);
             var binding = MakeBinding(config, actor, version);
             foreach (var pair in BindingNode(binding)) report[pair.Key] = pair.Value?.DeepClone();
             Console.WriteLine($"Persistent Foundry agent: {Agent}, version {version}");
@@ -508,7 +532,7 @@ internal static class Demo
                 using var request = Request(HttpMethod.Post, config.ProjectEndpoint + "/openai/responses?api-version=" + ApiVersion, token, input);
                 var raw = await SendJsonAsync(http, request);
                 if (ValidateConsent(raw, binding, statePath))
-                    throw new InvalidOperationException($"Individual OAuth consent required. Run demo.cs --ask-only --show-consent, open the URL, then run demo.cs --ask-only --resume. Private state: {statePath}");
+                    throw new ConsentRequired($"Individual OAuth consent required. Run demo.cs --ask-only --show-consent, open the URL, then run demo.cs --ask-only --resume. Private state: {statePath}");
                 var answer = ValidateAnswer(raw, actor);
                 var responseId = raw["id"]?.GetValue<string>() ?? throw new InvalidOperationException("Response has no ID.");
                 var outputTypes = new JsonArray(((raw["output"] as JsonArray) ?? []).Select(x => JsonValue.Create(x?["type"]?.GetValue<string>())).ToArray());

@@ -57,6 +57,17 @@ Check(serviceError.StatusCode == 502 && JsonDocument.Parse(serviceError.Body).Ro
 Check(ProductionMonitoring.MonitoringCore.MatchEvaluation(record, [Eval()]) is not null, "completed cloud pass correlated");
 Check(ProductionMonitoring.MonitoringCore.MatchEvaluation(record, [Eval(id: "resp_other")]) is null, "wrong response does not count");
 Check(ProductionMonitoring.MonitoringCore.MatchEvaluation(record, [Eval(agent: "agent-b")]) is null, "wrong agent does not count");
+Check(ProductionMonitoring.MonitoringCore.ResponseText(Parse("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"USD 25"}]}]}""")) == "USD 25",
+    "native Responses wire message is read without SDK convenience field");
+foreach (var invalidEvaluation in new[]
+{
+    Eval(stringPassed: true), Eval(status: "failed"), Eval(version: "2"), Eval(false),
+    Parse("""{"agent":"agent-a","item":{"datasource_item":{"response_id":"resp_123","agent_name":"agent-a","agent_version":"1"},"results":[]}}""")
+})
+{
+    try { ProductionMonitoring.MonitoringCore.MatchEvaluation(record, [invalidEvaluation]); throw new Exception("accepted invalid evaluation"); }
+    catch (InvalidOperationException) { Check(true, "invalid native grader or served version rejected"); }
+}
 foreach (var value in new[] { "baseline", "regression", "recovery" }) ProductionMonitoring.MonitoringCore.ValidateMode(value);
 foreach (var value in new[] { "unknown", "", "Baseline" })
 {

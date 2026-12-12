@@ -1,9 +1,9 @@
 #!/usr/bin/env dotnet
 #:property TargetFramework=net10.0
 #:property PublishAot=false
+#:include VoiceCore.cs
 
 using System.Diagnostics;
-using System.Text;
 
 if (args.Contains("--help") || args.Contains("-h"))
 {
@@ -28,31 +28,6 @@ using (var process = Process.Start(start) ?? throw new InvalidOperationException
     await process.WaitForExitAsync();
     if (process.ExitCode != 0) throw new InvalidOperationException($"macOS say exited with status {process.ExitCode}.");
 }
-using var stream = File.OpenRead(wav);
-using var reader = new BinaryReader(stream, Encoding.ASCII);
-if (new string(reader.ReadChars(4)) != "RIFF") throw new InvalidDataException("Generated output is not WAV.");
-_ = reader.ReadUInt32();
-if (new string(reader.ReadChars(4)) != "WAVE") throw new InvalidDataException("Generated output is not WAV.");
-var channels = 0;
-var sampleRate = 0;
-var bitsPerSample = 0;
-while (stream.Position + 8 <= stream.Length)
-{
-    var chunk = new string(reader.ReadChars(4));
-    var size = reader.ReadUInt32();
-    if (chunk == "fmt ")
-    {
-        var format = reader.ReadUInt16();
-        channels = reader.ReadUInt16();
-        sampleRate = checked((int)reader.ReadUInt32());
-        _ = reader.ReadUInt32();
-        _ = reader.ReadUInt16();
-        bitsPerSample = reader.ReadUInt16();
-        if (format != 1) throw new InvalidDataException("Generated output must use uncompressed PCM.");
-    }
-    stream.Position += size + (size & 1);
-}
-if ((channels, bitsPerSample, sampleRate) != (1, 16, 24000))
-    throw new InvalidDataException("Generated output must be mono PCM16 at 24000 Hz.");
+_ = VoiceDemo.ReadPcm(wav);
 Console.WriteLine($"Regenerated {wav}.");
 return 0;

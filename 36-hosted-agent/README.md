@@ -2,7 +2,7 @@
 
 ## What this proves
 
-A custom Python agent runs in a **Foundry-hosted container**, not in the local
+A custom agent runs in a **Foundry-hosted container**, not in the local
 demo or UI process. A real GPT-5.4 mini response proposes a pricing function call;
 the container validates it, executes a read-only USD 25-per-attendee tool, and
 returns a second, schema-constrained model response. Application code checks
@@ -48,55 +48,42 @@ dotnet run --file ui.cs -- --help
 
 `dotnet run --file runtime/agent.cs` starts the authenticated server and should
 only be used inside a properly configured hosted container; it is not an offline
-test command. The C# client can invoke and verify an existing deployment, but cannot
-publish its own runtime image while the required Dockerfile remains Python-only.
-`demo.cs --publish` and full `deploy_lab.cs` therefore fail closed before an image
-build or cloud mutation. `deploy_lab.cs --infra-only` is a cloud operation, not a
-test; do not run it for offline validation.
+test command. The C# publisher builds `runtime/Dockerfile.net10` with the **lab
+directory as build context**, so both `runtime/agent.cs` and `HostedCore.cs` are
+available. Its .NET 10 SDK stage publishes the file app without AOT; the ASP.NET
+10 runtime stage starts `agent.dll` on port 8088. The publisher creates the hosted
+version, waits for provisioning, grants its service-created identity the existing
+telemetry role, and reads back the authenticated Invocations route.
 
-**Runtime/Docker conflict (intentional and unresolved):** the required existing
-`runtime/Dockerfile` is Python-based and launches `agent.py`. Per the request it
-is unchanged, so ACR Tasks still build and deploy the Python runtime; the compiled
-C# `runtime/agent.cs` is not present in that image. The minimal packaging exception
-needed to make the C# runtime deployable is approval to replace that Dockerfile (or
-add a separately selected `Dockerfile.net10`) with a .NET 10 SDK build/publish
-stage and .NET 10 ASP.NET runtime stage, preserving port 8088, protocol 2.0.0,
-managed-identity auth, and the same environment variables. Hosted-agent management
-APIs are available through the prerelease .NET SDK, but that does not make the
-unchanged Python image capable of running C#. Until packaging is approved, the Python runtime/deployment steps
-below are the **transitional compatibility path** and remain the only end-to-end
-cloud route. Existing Python source and requirements files are intentionally
-unchanged.
+The original `runtime/Dockerfile`, Python sources, and requirements remain
+unchanged for the **transitional Python compatibility path**. The C# publisher
+explicitly selects the .NET Dockerfile; it never packages or launches Python.
+No Bicep or hosting topology changes are required.
 
-The smallest packaging exception would be an additional `runtime/Dockerfile.net10`
-selected only by an explicitly approved publisher:
+To check the container locally when Docker is available:
 
-```dockerfile
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
-WORKDIR /src
-COPY agent.cs .
-RUN dotnet publish agent.cs -c Release -o /publish
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
-WORKDIR /app
-COPY --from=build /publish/ .
-ENV ASPNETCORE_URLS=http://0.0.0.0:8088
-EXPOSE 8088
-ENTRYPOINT ["dotnet", "agent.dll"]
+```bash
+docker build --platform linux/amd64 -f runtime/Dockerfile.net10 -t workshop-agent:net10 .
 ```
 
-No such Dockerfile or publisher change is made here.
+Compilation, offline harnesses and Linux publish checks do not prove a live
+Foundry deployment or telemetry ingestion. Those require the cloud commands
+below; do not run them for offline validation.
 
 Cloud-backed C# commands (not part of offline validation; model calls, builds, or
 resource provisioning can incur charges):
 
 ```bash
 dotnet run --file deploy_lab.cs -- --infra-only
+dotnet run --file demo.cs -- --publish
 dotnet run --file demo.cs -- --live-test
 dotnet run --file ui.cs -- --port 8036
 ```
 
-`dotnet run --file demo.cs -- --publish` and unqualified `deploy_lab.cs` are
-intentionally rejected until the C# image packaging exception is approved.
+Unqualified `deploy_lab.cs` runs offline tests, provisions infrastructure, publishes
+the .NET image, and runs live gates. `--infra-only` skips publication and live gates.
+The demo publishes if its matching agent manifest is missing, like the transitional
+Python entry point; all non-help demo commands can incur charges.
 
 The simple UI shows the actual quote, model response IDs, function call ID,
 cloud sandbox instance, session marker/counter, and trace ID. A repeated session

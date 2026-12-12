@@ -16,7 +16,7 @@ internal static class VoiceDemo
     private const string ApiVersion = "v1";
     private const string Feature = "VoiceAgents=V1Preview";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private sealed record AudioData(byte[] Pcm, int Channels, int Bits, int Rate);
+    internal sealed record AudioData(byte[] Pcm, int Channels, int Bits, int Rate);
     private sealed record ServiceResponse(int Status, JsonElement Body, byte[] Bytes, Dictionary<string, string> Headers);
 
     private static JsonElement ReadJson(string path) => JsonDocument.Parse(File.ReadAllText(path)).RootElement.Clone();
@@ -33,7 +33,7 @@ internal static class VoiceDemo
     private static string Setting(string environment, string output, string fallback = "")
         => SelectSetting(Environment.GetEnvironmentVariable(environment) ?? "", Output(Outputs(), output), fallback);
 
-    private static AudioData ReadPcm(string path)
+    internal static AudioData ReadPcm(string path)
     {
         using var stream = File.OpenRead(path);
         return ParsePcm(stream);
@@ -55,6 +55,7 @@ internal static class VoiceDemo
             var end = stream.Position + size;
             if (chunk == "fmt ")
             {
+                if (size < 16) throw new InvalidDataException("Input WAV has a malformed fmt chunk.");
                 var format = reader.ReadUInt16();
                 channels = reader.ReadUInt16();
                 rate = checked((int)reader.ReadUInt32());
@@ -292,7 +293,8 @@ internal static class VoiceDemo
             }
             if (completed && inputTranscript.Length > 0 && outputTranscript.Length > 0) break;
         }
-        await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "voice turn complete", CancellationToken.None);
+        using (var closeDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "voice turn complete", closeDeadline.Token);
         var outputPcm = chunks.SelectMany(chunk => chunk).ToArray();
         evidence["sessionId"] = sessionId;
         evidence["conversationId"] = conversationId;
@@ -302,7 +304,7 @@ internal static class VoiceDemo
         evidence["outputBytes"] = outputPcm.Length;
         evidence["responseCompleted"] = completed;
         await File.WriteAllTextAsync(Path.Combine(State, "session.json"), JsonSerializer.Serialize(evidence, JsonOptions));
-        if (!(completed && conversationId.Length > 0 && sessionId.Length > 0 && outputPcm.Length > 0
+        if (!(completed && conversationId.Length > 0 && sessionId.Length > 0 && outputPcm.Any(sample => sample != 0)
             && ContainsCode(inputTranscript) && ContainsCode(outputTranscript)))
             throw new InvalidOperationException("Missing real session/conversation/audio evidence or spoken code mismatch; see .azure/session.json.");
         await File.WriteAllBytesAsync(Path.Combine(State, "reply.wav"), MakeWav(outputPcm));
@@ -330,7 +332,8 @@ internal static class VoiceDemo
                 break;
             }
             catch (Exception ex) when (DateTime.UtcNow < persistDeadline && (ex is HttpRequestException http && http.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable
-                || ex is InvalidOperationException && ex.Message.Contains("transcript has not finalized", StringComparison.Ordinal)))
+                || ex is InvalidOperationException && (ex.Message.Contains("transcript has not finalized", StringComparison.Ordinal)
+                    || ex.Message == "No persisted recording bytes returned.")))
             {
                 await Task.Delay(TimeSpan.FromSeconds(5));
             }
@@ -452,6 +455,14 @@ internal static class VoiceDemo
             ("empty audio rejected", () => {
                 try { _ = ParsePcm(new MemoryStream(MakeWav([]))); return false; }
                 catch (InvalidDataException ex) { return ex.Message.Contains("empty", StringComparison.OrdinalIgnoreCase); }
+            }),
+            ("fmt-only WAV rejected by generator validation", () => {
+                try { _ = ParsePcm(new MemoryStream(MakeWav([1, 0])[..36])); return false; }
+                catch (InvalidDataException) { return true; }
+            }),
+            ("silent PCM rejected", () => {
+                try { _ = ParsePcm(new MemoryStream(MakeWav(new byte[100]))); return false; }
+                catch (InvalidDataException) { return true; }
             }),
             ("no customer model deployment or keys", () => !infrastructure.Contains("accounts/deployments", StringComparison.Ordinal)
                 && infrastructure.Contains("disableLocalAuth: true", StringComparison.Ordinal)

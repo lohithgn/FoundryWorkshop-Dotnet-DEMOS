@@ -32,15 +32,7 @@ static class HostedUi
         response.EnsureSuccessStatusCode();
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var result = document.RootElement;
-        var quote = result.GetProperty("quote");
-        if (quote.GetProperty("attendees").GetInt32() != attendees
-            || quote.GetProperty("currency").GetString() != "USD"
-            || quote.GetProperty("unit_price").GetInt32() != 25
-            || quote.GetProperty("total").GetInt32() != attendees * 25
-            || quote.GetProperty("source").GetString() != "hosted-read-only-price-tool"
-            || !result.TryGetProperty("response_id", out _)
-            || !result.TryGetProperty("tool_call_id", out _))
-            throw new InvalidOperationException("Hosted response failed independent validation.");
+        HostedAgent.HostedCore.ValidateInvocation(result, attendees);
         return result.GetRawText();
     }
 

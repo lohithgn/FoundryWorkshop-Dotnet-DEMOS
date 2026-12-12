@@ -49,6 +49,19 @@ public static class MonitoringCore
             throw new ArgumentException("Expected actual cloud response IDs");
     }
 
+    public static string ResponseText(JsonElement response)
+    {
+        if (response.GetProperty("status").GetString() != "completed")
+            throw new InvalidOperationException("Incomplete deployed response.");
+        var text = string.Concat(response.GetProperty("output").EnumerateArray()
+            .Where(item => item.GetProperty("type").GetString() == "message")
+            .SelectMany(item => item.GetProperty("content").EnumerateArray())
+            .Where(part => part.GetProperty("type").GetString() == "output_text")
+            .Select(part => part.GetProperty("text").GetString()));
+        return !string.IsNullOrWhiteSpace(text) ? text.Trim() :
+            throw new InvalidOperationException("Deployed response has no output text.");
+    }
+
     public static JsonElement? MatchEvaluation(JsonElement record, IEnumerable<JsonElement> evaluated)
     {
         var agent = record.GetProperty("agent").GetString();

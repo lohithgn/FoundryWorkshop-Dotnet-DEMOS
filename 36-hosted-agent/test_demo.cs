@@ -58,6 +58,14 @@ catch (InvalidOperationException) { Check(true, "extra tool arguments rejected")
 var validQuote = JsonDocument.Parse("""{"attendees":3,"currency":"USD","unit_price":25,"total":75,"source":"hosted-read-only-price-tool"}""");
 HostedAgent.HostedCore.ValidateModelQuote(validQuote.RootElement, 3);
 Check(true, "exact five-field model quote accepted");
+var wire = JsonDocument.Parse("""{"status":"completed","output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"USD "},{"type":"output_text","text":"25"}]}]}""");
+Check(HostedAgent.HostedCore.ResponseText(wire.RootElement) == "USD 25", "wire message content is aggregated without SDK convenience field");
+foreach (var id in new string?[] { null, "", " " })
+{
+    var invocation = JsonSerializer.SerializeToElement(new { quote = validQuote.RootElement, response_id = id, tool_call_id = "call-1" });
+    try { HostedAgent.HostedCore.ValidateInvocation(invocation, 3); throw new Exception("accepted empty execution ID"); }
+    catch (InvalidOperationException) { Check(true, "empty execution ID rejected"); }
+}
 try
 {
     HostedAgent.HostedCore.ValidateModelQuote(JsonDocument.Parse("""{"attendees":3,"currency":"USD","unit_price":25,"total":75,"source":"hosted-read-only-price-tool","extra":"rejected"}""").RootElement, 3);

@@ -88,14 +88,10 @@ public static class MonitoringDemo
             max_output_tokens = 128,
             store = true,
             metadata = new { lab = "37", phase, run = Guid.NewGuid().ToString("N") },
-            agent_reference = new { name = agent }
+            agent_reference = new { type = "agent_reference", name = agent }
         }, ct);
         started.Stop();
-        if (response.GetProperty("status").GetString() != "completed"
-            || !response.TryGetProperty("output_text", out var answerValue)
-            || string.IsNullOrEmpty(answerValue.GetString()))
-            throw new InvalidOperationException($"Incomplete deployed response: {response}");
-        var answer = answerValue.GetString()!.Trim();
+        var answer = ProductionMonitoring.MonitoringCore.ResponseText(response);
         var expectedPass = !(phase == "regression" && agent == Names[0]);
         var expectedAnswer = expectedPass ? "USD 25" : "USD 40";
         if (answer != expectedAnswer)
@@ -353,6 +349,8 @@ public static class MonitoringDemo
 
     public static async Task RunAsync(string[] args)
     {
+        if (args.Length > 1 || args.Any(arg => arg is not ("--help" or "-h" or "--setup" or "--live-test")))
+            throw new ArgumentException("Expected one of --setup, --live-test, or --help.");
         if (args.Contains("--help") || args.Contains("-h"))
         {
             Console.WriteLine("Usage: dotnet run --file demo.cs -- [--setup | --live-test]");

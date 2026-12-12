@@ -65,13 +65,13 @@ internal static class GatewayDemo
         if (result.Status is < 200 or >= 300) throw new HttpRequestException($"{action} failed with HTTP {result.Status}: {result.Body}");
     }
     private static async Task<Result> SendWithStartupRetries(
-        Func<Task<Result>> send, bool firstRequest, Func<TimeSpan, Task> wait, List<object> retries)
+        Func<Task<Result>> send, bool firstRequest, string runId, Func<TimeSpan, Task> wait, List<object> retries)
     {
         Result response = null!;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             response = await send();
-            if (!(firstRequest && response.Status == 404 && attempt < 2)) break;
+            if (attempt == 2 || (!(firstRequest && response.Status == 404) && CounterRunMatches(response, runId))) break;
             retries.Add(new { status = response.Status, reason = "APIM route/new counter-policy propagation" });
             await wait(TimeSpan.FromSeconds(15));
         }
@@ -218,7 +218,7 @@ internal static class GatewayDemo
             var response = await SendWithStartupRetries(
                 () => Send(session, HttpMethod.Post, $"{endpoint}/{project}-{kind}/chat/completions",
                     new { messages = new[] { new { role = "user", content = prompt } }, max_tokens = 16, temperature = 0 }),
-                firstRequest, delay => Task.Delay(delay), retries);
+                firstRequest, runId, delay => Task.Delay(delay), retries);
             if (retries.Count > 0)
             {
                 if (!evidence.TryGetValue("startup_retries", out var startup))
@@ -276,7 +276,7 @@ internal static class GatewayDemo
         var delays = new List<TimeSpan>();
         var retries = new List<object>();
         var response = await SendWithStartupRetries(
-            () => Task.FromResult(responses[index++]), firstRequest,
+            () => Task.FromResult(responses[index++]), firstRequest, "current-run",
             delay => { delays.Add(delay); return Task.CompletedTask; }, retries);
         return (response, index, delays, retries);
     }
@@ -292,17 +292,15 @@ internal static class GatewayDemo
         var otherFailure = await SimulateRequests(true, StubResult(500), StubResult(200));
         var later404 = await SimulateRequests(false, StubResult(404));
         var mismatched = await SimulateRequests(true, StubResult(200, "stale-run"), StubResult(200));
+        var laterStale = await SimulateRequests(false, StubResult(200, null), StubResult(200));
         var missingHeader = await SimulateRequests(true,
             StubResult(404, null), StubResult(404, null), StubResult(404, null));
         var missingRunRejected = false;
         try { EnsureCounterRun(missingHeader.Response, "current-run", "{}"); }
         catch (InvalidOperationException) { missingRunRejected = true; }
-        var mismatchedRunRejected = false;
-        try { EnsureCounterRun(mismatched.Response, "current-run", "{}"); }
-        catch (InvalidOperationException) { mismatchedRunRejected = true; }
         var checks = new (string Name, bool Passed)[]
         {
-            ("only initial 404 gets exactly two 15-second retry slots",
+            ("initial 404 gets two 15-second retry slots",
                 recovered.Requests == 3 && recovered.Delays.Count == 2
                 && recovered.Delays.All(delay => delay == TimeSpan.FromSeconds(15)) && recovered.Retries.Count == 2
                 && recovered.Response.Status == 200 && CounterRunMatches(recovered.Response, "current-run")),
@@ -319,9 +317,9 @@ internal static class GatewayDemo
                 later404.Requests == 1 && later404.Delays.Count == 0 && later404.Retries.Count == 0
                 && later404.Response.Status == 404 && CounterRunMatches(later404.Response, "current-run")
                 && !ModelSuccess(later404.Response.Status, later404.Response.Body)),
-            ("mismatched counter run fails without retry",
-                mismatched.Requests == 1 && mismatched.Delays.Count == 0 && mismatched.Retries.Count == 0
-                && !CounterRunMatches(mismatched.Response, "current-run") && mismatchedRunRejected),
+            ("stale or missing counter run retries until fresh policy evidence",
+                mismatched.Requests == 2 && mismatched.Delays.Count == 1 && CounterRunMatches(mismatched.Response, "current-run")
+                && laterStale.Requests == 2 && laterStale.Delays.Count == 1 && CounterRunMatches(laterStale.Response, "current-run")),
             ("missing counter header fails after final initial 404",
                 missingHeader.Requests == 3 && missingHeader.Delays.Count == 2 && missingRunRejected)
         };

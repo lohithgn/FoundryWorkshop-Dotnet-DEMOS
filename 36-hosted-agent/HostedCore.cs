@@ -9,6 +9,28 @@ public static class HostedCore
 {
     public const int UnitPrice = 25;
 
+    public static string ResponseText(JsonElement response)
+    {
+        if (response.GetProperty("status").GetString() != "completed")
+            throw new InvalidOperationException("The live model response did not complete.");
+        var text = string.Concat(response.GetProperty("output").EnumerateArray()
+            .Where(item => item.GetProperty("type").GetString() == "message")
+            .SelectMany(item => item.GetProperty("content").EnumerateArray())
+            .Where(part => part.GetProperty("type").GetString() == "output_text")
+            .Select(part => part.GetProperty("text").GetString()));
+        return !string.IsNullOrWhiteSpace(text) ? text :
+            throw new InvalidOperationException("The live model returned no output text.");
+    }
+
+    public static void ValidateInvocation(JsonElement result, int attendees)
+    {
+        ValidateModelQuote(result.GetProperty("quote"), attendees);
+        foreach (var name in new[] { "response_id", "tool_call_id" })
+            if (!result.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(value.GetString()))
+                throw new InvalidOperationException($"Hosted response has no {name}.");
+    }
+
     public static int ValidateAttendees(JsonElement data)
     {
         if (data.ValueKind != JsonValueKind.Object

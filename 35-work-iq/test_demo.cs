@@ -84,6 +84,15 @@ internal static class TestDemo
         Throws<ArgumentException>(() => WorkIq.Demo.ConnectionBody(Tenant, Second, ""), "empty", "secret required");
 
         var binding = WorkIq.Demo.MakeBinding(Config, Actor, "1");
+        Equal("7", WorkIq.Demo.AgentVersion(System.Text.Json.Nodes.JsonNode.Parse("""{"versions":{"latest":{"version":"7"}}}""")!, true),
+            "ask-only selects actual latest version");
+        Throws<InvalidOperationException>(() => WorkIq.Demo.AgentVersion(new System.Text.Json.Nodes.JsonObject(), true),
+            "no agent version", "missing latest version fails closed");
+        var savedVersion = new System.Text.Json.Nodes.JsonObject { ["version"] = "7", ["definition"] = WorkIq.Demo.AgentDefinition(Config) };
+        WorkIq.Demo.CheckAgentVersion(savedVersion, Config, "7");
+        savedVersion["definition"]!["instructions"] = "changed";
+        Throws<InvalidOperationException>(() => WorkIq.Demo.CheckAgentVersion(savedVersion, Config, "7"),
+            "definition", "changed saved instructions rejected");
         Equal(Actor, WorkIq.Demo.ValidateAnswer(Answer(), Actor), "Graph-verified identity");
         Throws<InvalidOperationException>(() => WorkIq.Demo.ValidateAnswer(
             System.Text.Json.Nodes.JsonNode.Parse(Answer().ToJsonString().Replace(User, Second, StringComparison.Ordinal))!, Actor),
@@ -166,6 +175,14 @@ internal static class TestDemo
             var result = WorkIq.Demo.VerifyIsolation(aPath, bPath);
             True(result["complete"]!.GetValue<bool>(), "two-user independent report");
             Equal(2, result["independent_responses"]!.GetValue<int>(), "distinct responses");
+            foreach (var missingId in new string?[] { null, "" })
+            {
+                var invalidActor = actor2.DeepClone().AsObject();
+                invalidActor["user_id"] = missingId;
+                File.WriteAllText(bPath, Report(invalidActor, "resp-B").ToJsonString());
+                Throws<InvalidOperationException>(() => WorkIq.Demo.VerifyIsolation(aPath, bPath),
+                    "different authenticated", "second user ID must be nonempty");
+            }
             reportB["cases"]![0]!["response_id"] = "resp-A";
             File.WriteAllText(bPath, reportB.ToJsonString());
             Throws<InvalidOperationException>(() => WorkIq.Demo.VerifyIsolation(aPath, bPath), "shared", "reject shared response");

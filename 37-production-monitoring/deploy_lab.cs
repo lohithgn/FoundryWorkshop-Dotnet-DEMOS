@@ -10,16 +10,26 @@ static class MonitoringDeploy
 {
     public static async Task RunAsync(string[] args)
     {
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < args.Length; i++)
+        {
+            var name = args[i];
+            if (options.ContainsKey(name)) throw new ArgumentException($"Duplicate option: {name}");
+            if (name is "--infra-only" or "--help" or "-h") options.Add(name, "");
+            else if (name is "--subscription" or "--principal-id" or "--prefix" or "--location")
+            {
+                if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith('-'))
+                    throw new ArgumentException($"{name} requires a value.");
+                options.Add(name, args[i]);
+            }
+            else throw new ArgumentException($"Unsupported option: {name}");
+        }
         if (args.Contains("--help") || args.Contains("-h"))
         {
             Console.WriteLine("Usage: dotnet run --file deploy_lab.cs -- [--subscription ID] [--principal-id ID] [--prefix NAME] [--location REGION] [--infra-only]");
             return;
         }
-        string Arg(string name, string fallback)
-        {
-            var index = Array.IndexOf(args, name);
-            return index >= 0 && index + 1 < args.Length ? args[index + 1] : fallback;
-        }
+        string Arg(string name, string fallback) => options.GetValueOrDefault(name, fallback);
         var prefix = Arg("--prefix", "rg-foundry-student");
         if (!Regex.IsMatch(prefix, @"\A[a-zA-Z0-9_-]{1,50}\z")) throw new ArgumentException("--prefix must contain 1-50 letters, numbers, underscores, or hyphens.");
         var location = Arg("--location", "eastus2");

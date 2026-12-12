@@ -10,18 +10,26 @@ static class HostedDeploy
 {
     public static async Task RunAsync(string[] args)
     {
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < args.Length; i++)
+        {
+            var name = args[i];
+            if (options.ContainsKey(name)) throw new ArgumentException($"Duplicate option: {name}");
+            if (name is "--infra-only" or "--help" or "-h") options.Add(name, "");
+            else if (name is "--subscription" or "--principal-id" or "--prefix" or "--location")
+            {
+                if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith('-'))
+                    throw new ArgumentException($"{name} requires a value.");
+                options.Add(name, args[i]);
+            }
+            else throw new ArgumentException($"Unsupported option: {name}");
+        }
         if (args.Contains("--help") || args.Contains("-h"))
         {
             Console.WriteLine("Usage: dotnet run --file deploy_lab.cs -- [--subscription ID] [--principal-id ID] [--prefix NAME] [--location REGION] [--infra-only]");
             return;
         }
-        if (!args.Contains("--infra-only"))
-            throw new NotSupportedException("The C# path cannot publish or route its runtime image while runtime/Dockerfile remains Python-only; run only --infra-only here. The Python deployment path remains transitional and unchanged. See README for the exact packaging exception.");
-        string Arg(string name, string fallback)
-        {
-            var index = Array.IndexOf(args, name);
-            return index >= 0 && index + 1 < args.Length ? args[index + 1] : fallback;
-        }
+        string Arg(string name, string fallback) => options.GetValueOrDefault(name, fallback);
         var prefix = Arg("--prefix", "rg-foundry-student");
         if (!Regex.IsMatch(prefix, @"\A[a-zA-Z0-9_-]{1,50}\z")) throw new ArgumentException("--prefix must contain 1-50 letters, numbers, underscores, or hyphens.");
         var location = Arg("--location", "eastus2");
@@ -67,6 +75,7 @@ static class HostedDeploy
         var principal = Arg("--principal-id", "");
         if (principal.Length == 0) principal = await Run(["ad", "signed-in-user", "show", "--query", "id", "-o", "tsv"]);
         if (principal.Length == 0) throw new InvalidOperationException("Provide --principal-id or sign in as an identifiable user.");
+        if (!options.ContainsKey("--infra-only")) await RunDotnet("run", "--file", "test_demo.cs");
         var template = Path.Combine(lab, "infra", "main.bicep");
         using var compiled = System.Text.Json.JsonDocument.Parse(await Run("bicep", "build", "--file", template, "--stdout"));
         var providers = compiled.RootElement.GetProperty("resources").EnumerateArray()
@@ -84,10 +93,25 @@ static class HostedDeploy
             "--name", "hosted-agent-demo", "--subscription", subscription, "--template-file", template,
             "--parameters", $"principalId={principal}", $"location={location}", "--query", "properties.outputs", "-o", "json"]);
         using var outputs = System.Text.Json.JsonDocument.Parse(deployment);
-        await File.WriteAllTextAsync(Path.Combine(stateDirectory, "deployment.json"), deployment + "\n");
-        await File.WriteAllTextAsync(statePath, System.Text.Json.JsonSerializer.Serialize(
+        var deploymentRecord = System.Text.Json.JsonSerializer.Serialize(
             new { subscription, resourceGroup = group, outputs = outputs.RootElement.Clone() },
-            new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
+            new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n";
+        await File.WriteAllTextAsync(Path.Combine(stateDirectory, "deployment.json"), deploymentRecord);
+        await File.WriteAllTextAsync(statePath, deploymentRecord);
+        if (!options.ContainsKey("--infra-only"))
+        {
+            await RunDotnet("run", "--file", "demo.cs", "--", "--publish");
+            await RunDotnet("run", "--file", "demo.cs", "--", "--live-test");
+        }
         Console.WriteLine($"Infrastructure deployed to {group}.");
+    }
+
+    static async Task RunDotnet(params string[] values)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("dotnet") { UseShellExecute = false };
+        foreach (var value in values) start.ArgumentList.Add(value);
+        using var process = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("Could not start dotnet.");
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0) throw new InvalidOperationException($"dotnet {string.Join(' ', values)} failed.");
     }
 }

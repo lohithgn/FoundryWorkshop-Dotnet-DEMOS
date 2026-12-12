@@ -95,9 +95,7 @@ public sealed class HostedInvocationHandler : InvocationHandler
             text = new { format = new { type = "json_schema", name = "verified_quote", strict = true, schema = new { type = "object", properties = new { attendees = new { type = "integer" }, currency = new { type = "string" }, unit_price = new { type = "integer" }, total = new { type = "integer" }, source = new { type = "string" } }, required = new[] { "attendees", "currency", "unit_price", "total", "source" }, additionalProperties = false } } },
             max_output_tokens = 600
         }, cancellationToken);
-        if (answer.GetProperty("status").GetString() != "completed" || !answer.TryGetProperty("output_text", out var outputText))
-            throw new InvalidOperationException($"Incomplete live model response: {answer.GetProperty("status")}");
-        using var parsed = JsonDocument.Parse(outputText.GetString()!);
+        using var parsed = JsonDocument.Parse(HostedAgent.HostedCore.ResponseText(answer));
         HostedAgent.HostedCore.ValidateModelQuote(parsed.RootElement, attendees);
         await StateLock.WaitAsync(cancellationToken);
         Dictionary<string, object> state;
