@@ -13,6 +13,47 @@ agent identity, and routes requests through an authenticated Invocations endpoin
 using container protocol **2.0.0**. There is no legacy application deployment or
 local workflow fallback. The sample is framework-independent custom code.
 
+## Deploy with azd (pilot)
+
+From this lab folder, with .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+**Unlike the other pilot labs**, postprovision always writes
+`.azure/deployment.json` in the old runner's shape, then runs
+`dotnet run --file demo.cs -- --publish`: this builds the container with ACR
+Tasks and creates/routes the hosted-agent version. Publication's CLI commands
+explicitly use the recorded azd subscription without changing the Azure CLI
+default subscription. This is billable publication,
+not a live invocation. Set `azd env set RUN_LIVE_DEMO true` to additionally run
+`--live-test` after publication. Commands run once; if publication fails while RBAC
+propagates, rerun `dotnet run --file demo.cs -- --publish` after access is ready.
+Use a user principal and register the CognitiveServices, ContainerRegistry,
+OperationalInsights, and Insights resource providers beforehand. Hosted runtime
+and model availability depend on the subscription/region.
+
+The existing RG template stays unchanged. `AZURE_DEPLOYMENT_NAME` overrides the
+model deployment name. Select a different azd environment if the old flow already
+owns `rg-foundry-hosted-agent-demo`; never mix lifecycle tools on one group.
+`azd down --purge` removes the Azure environment, but local files under `.azure/`
+remain; the next provision refreshes deployment metadata.
+
 ## .NET 10 file-based apps
 
 > **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
