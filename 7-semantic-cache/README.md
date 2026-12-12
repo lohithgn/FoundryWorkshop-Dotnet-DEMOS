@@ -9,6 +9,44 @@ comparison, Redis client, or embedding calls.
 > **Migration status:** .NET 10 file-based C# is the lab workflow. Any Python-era
 > evidence below is historical and does not validate the .NET port.
 
+## Deploy with azd (pilot)
+
+From this lab folder, with .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd env set REDIS_SKU Balanced_B0
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+The preprovision hook runs both offline test apps. The unchanged RG template
+still loads `infra/policy.xml` relative to itself. `REDIS_SKU` defaults to
+`Balanced_B0`; allowed alternatives are `Balanced_B1`, `Balanced_B3`, and
+`Balanced_B5`. Other string overrides are `AZURE_DEPLOYMENT_NAME`,
+`AZURE_EMBEDDING_DEPLOYMENT_NAME`, and `AZURE_SCORE_THRESHOLD`; numeric defaults
+remain in the original template. Use a user principal; this template grants User RBAC.
+Ensure the subscription has the CognitiveServices, ApiManagement, and Cache
+providers registered and the requested model/Redis SKU is available in the region.
+
+`azd up` provisions only unless `azd env set RUN_LIVE_DEMO true` opts into a
+single demo run. There are no automatic DNS/RBAC retries; rerun after propagation.
+Use a different environment if the old flow already owns
+`rg-foundry-semantic-cache-demo`; do not mix cleanup/deployment tools on one group.
+`azd down --purge` deletes this environment's resources.
+
 Restore and build each .NET 10 file app from this folder:
 
 ```bash

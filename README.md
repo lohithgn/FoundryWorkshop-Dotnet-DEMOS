@@ -14,6 +14,20 @@ in the lab descriptions.
 
 ## Choose a learning path
 
+**azd pilot:** [16 structured outputs](./16-structured-outputs/README.md#deploy-with-azd-pilot),
+[7 semantic cache](./7-semantic-cache/README.md#deploy-with-azd-pilot), and
+[36 hosted agent](./36-hosted-agent/README.md#deploy-with-azd-pilot) now have independent
+`azure.yaml` projects. Run azd from the lab folder; the existing C# deploy/cleanup
+flow remains available. Lab 36 publishes its hosted image/agent after provisioning;
+live demos are otherwise opt-in. The pilot has offline validation only.
+
+Scaffold/check a lab with .NET 10 and Azure CLI/Bicep:
+`dotnet run --file tools/azd-scaffold.cs -- 16-structured-outputs` (add `--check`
+to detect drift without writing). This reads compiled Bicep, forwards required and
+literal string parameters, keeps computed names/numeric defaults inside the RG
+module, and maps outputs to the demo environment names. Hooks are shared .NET file
+apps; `dotnet run --file tools/azd-hooks.cs -- --self-test` is offline.
+
 | Focus | Suggested labs |
 | --- | --- |
 | First model calls and output quality | 0 sampling/chat/batch/reasoning, 14 fundamentals, 1 routing, 16 structured outputs, 15 benchmarking |
