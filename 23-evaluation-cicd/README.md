@@ -21,16 +21,19 @@ intentionally not changed here.
 
 From this directory:
 
+Only `DOTNET_CLI_HOME` is redirected below; keep `HOME` unchanged so Azure CLI
+continues using your login cache (or an explicit `AZURE_CONFIG_DIR`).
+
 ```bash
 mkdir -p .dotnet-home
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore test_demo.cs --configfile NuGet.Config
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build test_demo.cs --no-restore
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --help
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt baseline
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt regression
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore test_demo.cs --configfile NuGet.Config
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build test_demo.cs --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --help
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt baseline
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt regression
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
 ```
 
 The two evaluation commands make billable live Foundry calls. The test harness is
@@ -57,10 +60,10 @@ az deployment group create -g "$RG" -n lab23 -f infra/main.bicep \
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.projectEndpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.deployment.value -o tsv)"
 mkdir -p .dotnet-home
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt baseline
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt regression
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt baseline
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt regression
 ```
 
 For runner-created infrastructure, set `RG` to its actual recorded resource
@@ -78,6 +81,9 @@ Both responses and evaluations are real stored Foundry artifacts. The demo creat
 a temporary versioned prompt agent, stores three responses, submits their actual
 query/response text and response IDs as a `jsonl` / `file_content` dataset to the
 cloud `builtin.coherence` evaluator, then deletes its agent version.
+Agent creation/deletion use the native `api-version=v1` contract; deployment
+metadata uses its separate `2025-05-01` contract. Cleanup failures return nonzero,
+and a failed generation retains previously completed answers and response IDs.
 Explicit column mappings bind the judge to the exact generated text.
 Agent-endpoint response IDs are not currently retrievable from the project-level
 `azure_ai_responses` evaluation source: live runs returned `404 Response ... not

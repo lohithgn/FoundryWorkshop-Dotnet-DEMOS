@@ -175,7 +175,7 @@ internal static class Program
         return Path.GetFullPath(expanded);
     }
 
-    private static async Task<string> AzureCliToken(string configDir, string resource, string? tenant = null)
+    private static async Task<string> AzureCliToken(string configDir, string resource, string tenant)
     {
         var start = new ProcessStartInfo("az")
         {
@@ -199,14 +199,8 @@ internal static class Program
             ?? throw new JsonException("Azure CLI returned no access token.");
     }
 
-    private static string[] AzureCliArguments(string resource, string? tenant = null)
-    {
-        var args = new List<string> { "account", "get-access-token", "--resource", resource };
-        if (tenant is not null)
-            args.AddRange(["--tenant", tenant]);
-        args.AddRange(["-o", "json"]);
-        return args.ToArray();
-    }
+    private static string[] AzureCliArguments(string resource, string tenant) =>
+        ["account", "get-access-token", "--resource", resource, "--tenant", tenant, "-o", "json"];
 
     private static async Task<Identity> AuthenticatedIdentity(string configDir, string tenant)
     {
@@ -282,8 +276,8 @@ internal static class Program
         Console.WriteLine($"Allowed user={first.User}; excluded user={second.User}; restricted ACL={principal}");
         Console.WriteLine("The backend uses the presenter's Azure roles; end-user authorization uses Graph identities.");
         var firstConfig = ExpandPath(Environment.GetEnvironmentVariable("AZURE_CONFIG_DIR") ?? "~/.azure");
-        var searchToken = await AzureCliToken(firstConfig, "https://search.azure.com/");
-        var inferenceToken = await AzureCliToken(firstConfig, "https://cognitiveservices.azure.com/");
+        var searchToken = await AzureCliToken(firstConfig, "https://search.azure.com/", first.Tenant);
+        var inferenceToken = await AzureCliToken(firstConfig, "https://cognitiveservices.azure.com/", first.Tenant);
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
         var searchRoot = args.SearchEndpoint!.TrimEnd('/');
         var endpoint = args.Endpoint!.TrimEnd('/') + "/openai/v1/chat/completions";
@@ -340,14 +334,19 @@ internal static class Program
         }
         finally
         {
-            using var deletion = new HttpRequestMessage(HttpMethod.Delete,
-                $"{searchRoot}/indexes/{name}?api-version={SearchApiVersion}");
-            deletion.Headers.Authorization = new AuthenticationHeaderValue("Bearer", searchToken);
-            using var response = await client.SendAsync(deletion);
-            if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound)
-                Console.Error.WriteLine("Warning: temporary Search index cleanup failed.");
+            await DeleteIndex(client, searchRoot, searchToken, name);
         }
         Console.WriteLine("\nPASS: two real identities; public access, restricted access and negative-access checks.");
+    }
+
+    private static async Task DeleteIndex(HttpClient client, string root, string token, string name)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete,
+            $"{root}/indexes/{name}?api-version={SearchApiVersion}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await client.SendAsync(request);
+        if (response.StatusCode != HttpStatusCode.NotFound)
+            response.EnsureSuccessStatusCode();
     }
 
     private static async Task CreateIndex(HttpClient client, string root, string token, string name)
@@ -488,9 +487,10 @@ internal static class Program
         var graphArgs = AzureCliArguments("https://graph.microsoft.com/", tenant);
         Check(graphArgs.SequenceEqual(["account", "get-access-token", "--resource",
             "https://graph.microsoft.com/", "--tenant", tenant, "-o", "json"]), "Graph authentication resource and tenant");
-        Check(AzureCliArguments("https://search.azure.com/").Contains("https://search.azure.com/")
-              && AzureCliArguments("https://cognitiveservices.azure.com/").Contains("https://cognitiveservices.azure.com/"),
-            "Search and inference token resources");
+        foreach (var resource in new[] { "https://search.azure.com/", "https://cognitiveservices.azure.com/" })
+            Check(AzureCliArguments(resource, first.Tenant).SequenceEqual(
+                ["account", "get-access-token", "--resource", resource, "--tenant", tenant, "-o", "json"]),
+                "backend token resource and configured tenant");
         using (var graphClient = new HttpClient(new StubHandler((request, _) =>
                {
                    Check(request.RequestUri!.AbsoluteUri == "https://graph.microsoft.com/v1.0/me?$select=id",
@@ -539,7 +539,7 @@ internal static class Program
                    }))))))
             await ThrowsAsync<InvalidOperationException>(() => GraphGroups(tooManyGroupsClient, "token"));
         using (var untrustedGraphClient = new HttpClient(new StubHandler((_, _) =>
-                   throw new InvalidOperationException("Untrusted origin reached the handler."))))
+                   throw new Exception("Untrusted origin reached the handler."))))
             await ThrowsAsync<InvalidOperationException>(() =>
                 GraphGet(untrustedGraphClient, "https://attacker.invalid/next", "token"));
 
@@ -579,6 +579,21 @@ internal static class Program
                    return JsonResponse("{}");
                })))
             await CreateIndex(indexClient, "https://search.example", "search-token", "permissions-test");
+        foreach (var status in new[] { HttpStatusCode.NoContent, HttpStatusCode.NotFound, HttpStatusCode.Forbidden })
+        {
+            using var cleanupClient = new HttpClient(new StubHandler((request, _) =>
+            {
+                Check(request.Method == HttpMethod.Delete
+                      && request.RequestUri!.AbsoluteUri == "https://search.example/indexes/permissions-test?api-version=2024-07-01"
+                      && request.Headers.Authorization?.Parameter == "search-token", "Search index cleanup contract");
+                return Task.FromResult(new HttpResponseMessage(status));
+            }));
+            if (status == HttpStatusCode.Forbidden)
+                await ThrowsAsync<HttpRequestException>(() =>
+                    DeleteIndex(cleanupClient, "https://search.example", "search-token", "permissions-test"));
+            else
+                await DeleteIndex(cleanupClient, "https://search.example", "search-token", "permissions-test");
+        }
         using (var answerClient = new HttpClient(new StubHandler(async (request, _) =>
                {
                    Check(request.RequestUri!.AbsoluteUri == "https://model.example/openai/v1/chat/completions",

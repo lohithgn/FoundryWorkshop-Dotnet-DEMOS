@@ -17,6 +17,7 @@ public static class Lifecycle
 {
     public const string ArmVersion = "2025-10-01-preview";
     public const string DataVersion = "2025-11-15-preview";
+    public const string AgentVersion = "v1";
     public static readonly string[] Questions = ["What is the workshop price?", "How much does the workshop cost?"];
     public static readonly JsonObject SecurityTags = new()
     {
@@ -93,7 +94,7 @@ public static class Lifecycle
             if (body is not null)
                 request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
-            var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token);
             if ((int)response.StatusCode is < 200 or >= 300)
             {
                 var text = await response.Content.ReadAsStringAsync();
@@ -135,7 +136,7 @@ public static class Lifecycle
                 }
             };
             var result = await JsonRequestAsync(HttpMethod.Post,
-                $"{_projectEndpoint}/agents/{Uri.EscapeDataString(name)}/versions?api-version={DataVersion}",
+                $"{_projectEndpoint}/agents/{Uri.EscapeDataString(name)}/versions?api-version={AgentVersion}",
                 "https://ai.azure.com/.default", body);
             var version = (string?)result["version"];
             return !string.IsNullOrEmpty(version) ? version :
@@ -188,7 +189,7 @@ public static class Lifecycle
                 request.Content = new StringContent(new JsonObject { ["input"] = question }.ToJsonString(),
                     Encoding.UTF8, "application/json");
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-                var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token);
                 if (response.StatusCode != HttpStatusCode.OK)
                 {
                     var errorText = await response.Content.ReadAsStringAsync();

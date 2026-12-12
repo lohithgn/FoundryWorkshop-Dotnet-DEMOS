@@ -15,16 +15,19 @@ are transitional Python references/compatibility path; they remain unchanged.
 Run from this directory. The local NuGet config keeps this package-free runner's restore
 independent of user-level package-source settings:
 
+Only `DOTNET_CLI_HOME` is redirected below; keep `HOME` unchanged so Azure CLI
+continues using the presenter's login cache (or an explicit `AZURE_CONFIG_DIR`).
+
 ```sh
 mkdir -p .dotnet-home
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore test_demo.cs --configfile NuGet.Config
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build test_demo.cs --no-restore
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --help
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore test_demo.cs --configfile NuGet.Config
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build test_demo.cs --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --help
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
 ```
 
 Preflight and live-run environment variables, two real Graph-authenticated users,
@@ -59,15 +62,15 @@ the Python and C# runners themselves are not):
 
 ```sh
 mkdir -p .dotnet-home
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
 export AZURE_TENANT_ID=YOUR_TENANT_UUID
 az login --tenant "$AZURE_TENANT_ID"
 az account set --subscription YOUR_SUBSCRIPTION_ID
 export SECOND_AZURE_CONFIG_DIR="$PWD/.identity-b"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
 ```
 
 Sign in as the **second** user in the second command; logging in twice as the same user
@@ -116,7 +119,7 @@ export AZURE_TENANT_ID="$(az account show --query tenantId -o tsv)"
 export SECOND_AZURE_CONFIG_DIR="$PWD/.identity-b"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions --use-device-code
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
 ```
 
 Complete the device login yourself as the **second user**, using a private browser
@@ -227,10 +230,10 @@ az deployment group create --resource-group "$RG" --name lab21 \
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.deployment.value -o tsv)
 export AZURE_SEARCH_ENDPOINT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.searchEndpoint.value -o tsv)
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
 ```
 
-Run `HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight` **before
+Run `DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight` **before
 deployment** for the primary runner. It authenticates both real users and checks the
 optional group without provisioning anything or calling Search/model inference.
 `python3 demo.py --preflight` remains available as the transitional Python equivalent.
@@ -251,7 +254,7 @@ namespaced by tenant. For a group ACL demonstration, optionally set:
 
 ```sh
 export RESTRICTED_GROUP_ID=YOUR_EXISTING_ENTRA_GROUP_UUID
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
 unset RESTRICTED_GROUP_ID
 ```
 
@@ -299,7 +302,7 @@ credential and the caller's effective document access are deliberately separate.
 ## Offline tests and Bicep validation
 
 ```sh
-HOME="$PWD/.dotnet-home" DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
 python3 -m unittest -v test_demo.py
 mkdir -p .azure
 az bicep build --file infra/main.bicep --stdout > .azure/template.json

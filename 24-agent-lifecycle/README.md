@@ -21,7 +21,8 @@ not Teams distribution. Do not silently replace it with a project invocation if
 your region/subscription no longer supports application creation: fail visibly
 and use the new endpoint/version-selector lab design instead.
 
-ARM API: `2025-10-01-preview`. Responses API: `2025-11-15-preview`.
+ARM API: `2025-10-01-preview`. Application Responses API: `2025-11-15-preview`.
+Native agent-version API: `v1` (separate from the application protocol version).
 Prompt-agent deployments use `deploymentType=Managed`, not hosted containers.
 The template provisions the account/project/model; the **demo's live run** creates
 the application and versioned deployment after creating actual agent versions.
@@ -123,7 +124,8 @@ az bicep build --file infra/main.bicep --stdout > /dev/null
 
 The C# offline harness validates ARM request bodies/tags, rollout and same-endpoint
 rollback, recovery after failed rollout, invocation's `https://ai.azure.com` audience,
-request IDs/non-200/mismatch handling, and stale-state rejection. It performs no
+request IDs/non-200/mismatch handling, native agent-version requests,
+response-body timeouts, and stale-state rejection. It performs no
 Azure calls; the help and invalid-resource-ID commands are safe validation paths.
 No Azure resources are changed during tests. The dated [live verification
 record](../tests.md) reports six actual application responses across versions
@@ -159,7 +161,7 @@ If keeping the project, first delete the application's `deployment_id` and then
 `application_id` from the report with `az resource delete --ids "<id>"
 --api-version 2025-10-01-preview`, then delete the recorded good/changed agent
 versions with the project agent-versions REST `DELETE` API
-(`api-version=2025-11-15-preview`, authenticated for `https://ai.azure.com`).
+(`api-version=v1`, authenticated for `https://ai.azure.com`).
 Check Entra for any dedicated agent identity/blueprint left by preview lifecycle
 behavior. Remove local report/state only after cleanup evidence is recorded.
 

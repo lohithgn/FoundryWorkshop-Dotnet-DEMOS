@@ -94,6 +94,24 @@ public sealed class LifecycleTests
         }
     }
 
+    private sealed class StalledContent : HttpContent
+    {
+        protected override bool TryComputeLength(out long length) { length = 0; return false; }
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            throw new IOException("Response body was read outside the HTTP timeout.");
+        }
+    }
+
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(send(request));
+    }
+
     private static void Equal<T>(T expected, T actual, string label)
     {
         if (!EqualityComparer<T>.Default.Equals(expected, actual))
@@ -239,6 +257,42 @@ public sealed class LifecycleTests
         catch (TimeoutException ex) when (ex.Message.Contains("did not become Running", StringComparison.Ordinal)) { }
     }
 
+    private static async Task TestAgentVersionContract()
+    {
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            Equal("https://project/agents/agent/versions?api-version=v1",
+                request.RequestUri!.AbsoluteUri, "native agent API version");
+            Equal(HttpMethod.Post, request.Method, "agent creation method");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"version":"1"}""") };
+        }));
+        Equal("1", await new Lifecycle.AzureService(http, new FixedCredential(), "https://project")
+            .CreateVersionAsync("agent", "model", "instructions"), "created version");
+    }
+
+    private static async Task TestResponseBodiesObserveTimeout()
+    {
+        foreach (var invocation in new[] { false, true })
+        {
+            using var http = new HttpClient(new StubHandler(_ =>
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledContent() }))
+            {
+                Timeout = TimeSpan.FromMilliseconds(100)
+            };
+            var service = new Lifecycle.AzureService(http, new FixedCredential(), "https://project");
+            try
+            {
+                if (invocation)
+                    await service.InvokeAsync("https://app/responses", "1", "USD 25",
+                        new JsonObject { ["requests"] = new JsonArray() });
+                else
+                    await service.SelectVersionAsync("/deployment", "agent", "1");
+                throw new Exception("Stalled response body should time out.");
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     private static async Task TestLifecycleReportArtifact()
     {
         var path = Path.Combine(Directory.GetCurrentDirectory(), ".offline-lifecycle-report-" + Guid.NewGuid().ToString("N") + ".json");
@@ -276,6 +330,8 @@ public sealed class LifecycleTests
             ("project resource ID validation", TestResourceIdValidation),
             ("invocation HTTP and auth contract", TestInvocationHttpAndAuthenticationContract),
             ("failed and stale deployment rejection", TestFailedAndStaleDeploymentsAreRejected),
+            ("native agent version contract", TestAgentVersionContract),
+            ("ARM and invocation response-body timeouts", TestResponseBodiesObserveTimeout),
             ("lifecycle report output artifact", TestLifecycleReportArtifact)
         };
         foreach (var test in tests)

@@ -537,6 +537,8 @@ internal sealed class OfflineTests
             response["output"]![1]!["content"]![0]!["text"] =
                 "I don't know based on this knowledge base";
             FoundryDemo.ValidateAgentResponse(response);
+            response["output"]![0]!["output"] = "";
+            Throws<InvalidOperationException>(() => FoundryDemo.ValidateAgentResponse(response));
         }
         finally { Console.SetOut(previous); }
     }
@@ -668,6 +670,7 @@ internal sealed class OfflineTests
         var bodyJson = JsonNode.Parse(responseApiCalls[0].Body)!;
         Equal("question", Lab.Text(bodyJson, "input"));
         Equal(Lab.AgentName, Lab.Text(bodyJson["agent_reference"], "name"));
+        Equal("agent_reference", Lab.Text(bodyJson["agent_reference"], "type"));
         True(Lab.Child(bodyJson, "agent_reference")!["version"] is null);
         Equal("required", Lab.Text(bodyJson, "tool_choice"));
         True(responseApiCalls[0].Url.StartsWith(Config.ProjectEndpoint, StringComparison.Ordinal));

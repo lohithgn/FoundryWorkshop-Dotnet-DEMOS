@@ -7,11 +7,13 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 internal static class Program
 {
-    private const string ApiVersion = "2025-05-01";
+    private const string DeploymentApiVersion = "2025-05-01";
+    private const string AgentApiVersion = "v1";
     private const string Evaluator = "builtin.coherence";
     private const string UsageText = "Usage: dotnet run --file demo.cs -- [--project-endpoint HTTPS_URL] [--deployment NAME] [--judge-deployment NAME] [--prompt baseline|regression] [--correctness-threshold 0..1] [--coherence-threshold 0..1] [--timeout SECONDS] [--report PATH]\n       dotnet run --file demo.cs -- --help\n       dotnet run --file demo.cs -- --self-test";
 
@@ -249,13 +251,13 @@ internal static class Program
     {
         var root = endpoint.TrimEnd('/');
         report["model"] = await RequestJson(client, token, HttpMethod.Get,
-            $"{root}/deployments/{Uri.EscapeDataString(deployment)}?api-version={ApiVersion}");
+            $"{root}/deployments/{Uri.EscapeDataString(deployment)}?api-version={DeploymentApiVersion}");
         report["judge_model"] = await RequestJson(client, token, HttpMethod.Get,
-            $"{root}/deployments/{Uri.EscapeDataString(judgeDeployment)}?api-version={ApiVersion}");
+            $"{root}/deployments/{Uri.EscapeDataString(judgeDeployment)}?api-version={DeploymentApiVersion}");
 
         var agentName = "ci-support-" + Guid.NewGuid().ToString("N")[..8];
         using var agentResponse = await SendJson(client, token, HttpMethod.Post,
-            $"{root}/agents/{Uri.EscapeDataString(agentName)}/versions?api-version={ApiVersion}",
+            $"{root}/agents/{Uri.EscapeDataString(agentName)}/versions?api-version={AgentApiVersion}",
             new { definition = new { kind = "prompt", model = deployment, instructions = prompt } });
         using var agentJson = JsonDocument.Parse(await agentResponse.Content.ReadAsStringAsync());
         var version = agentJson.RootElement.GetProperty("version").GetString()
@@ -264,6 +266,8 @@ internal static class Program
         try
         {
             var items = new List<ResponseItem>();
+            var reportItems = new List<object>();
+            report["items"] = reportItems;
             foreach (var row in dataset)
             {
                 using var response = await SendJson(client, token, HttpMethod.Post,
@@ -277,23 +281,24 @@ internal static class Program
                 var id = responseJson.RootElement.GetProperty("id").GetString()
                     ?? throw new JsonException("Foundry response has no ID.");
                 items.Add(new ResponseItem(row.Id, row.Query, row.Expected, outputText, id, ExactAnswer(outputText, row.Expected)));
+                var item = items[^1];
+                reportItems.Add(new
+                {
+                    id = item.Id, query = item.Query, expected = item.Expected,
+                    response_id = item.ResponseId, response = item.Response, correct = item.Correct
+                });
             }
-            report["items"] = items.Select(item => new
-            {
-                id = item.Id, query = item.Query, expected = item.Expected,
-                response_id = item.ResponseId, response = item.Response, correct = item.Correct
-            }).ToArray();
             report["coherence_rate"] = await CloudEvaluate(client, token, root, items, judgeDeployment, report, timeout);
             ReleaseGate(items, dataset, report, correctnessThreshold, coherenceThreshold);
         }
         finally
         {
             using var delete = new HttpRequestMessage(HttpMethod.Delete,
-                $"{root}/agents/{Uri.EscapeDataString(agentName)}/versions/{Uri.EscapeDataString(version)}?api-version={ApiVersion}");
+                $"{root}/agents/{Uri.EscapeDataString(agentName)}/versions/{Uri.EscapeDataString(version)}?api-version={AgentApiVersion}");
             delete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var response = await client.SendAsync(delete);
-            if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound)
-                Console.Error.WriteLine("Warning: temporary prompt-agent version cleanup failed.");
+            if (response.StatusCode != HttpStatusCode.NotFound)
+                await EnsureSuccess(response);
         }
     }
 
@@ -664,71 +669,143 @@ internal static class Program
                 "inline actual-response evaluation dataset");
             Check(((List<JsonElement>)cloudReport["cloud_items"]!).Count == 3, "per-item evaluation output");
         }
-        var executionResponses = new List<ResponseItem>();
-        var agentEndpointCalls = 0;
-        using (var executeClient = new HttpClient(new StubHandler(async (request, cancellationToken) =>
-               {
-                   Check(request.Headers.Authorization?.Scheme == "Bearer"
-                         && request.Headers.Authorization.Parameter == "test-token",
-                       "Foundry endpoint bearer auth");
-                   var path = request.RequestUri!.AbsolutePath;
-                   if (path.Contains("/deployments/", StringComparison.Ordinal))
-                       return JsonResponse("{\"modelName\":\"gpt-4.1-mini\",\"modelVersion\":\"2025-04-14\"}");
-                   if (path.Contains("/agents/", StringComparison.Ordinal) && path.EndsWith("/versions", StringComparison.Ordinal))
-                   {
-                       using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
-                       Check(body.RootElement.GetProperty("definition").GetProperty("kind").GetString() == "prompt"
-                             && body.RootElement.GetProperty("definition").GetProperty("instructions").GetString()
-                             == "synthetic instructions",
-                           "versioned prompt-agent definition request");
-                       return JsonResponse("{\"version\":\"1\"}");
-                   }
-                   if (path.Contains("/endpoint/protocols/openai/responses", StringComparison.Ordinal))
-                   {
-                       agentEndpointCalls++;
-                       using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
-                       Check(body.RootElement.GetProperty("store").GetBoolean(), "stored agent response");
-                       Check(!body.RootElement.TryGetProperty("agent_reference", out _), "agent-bound response endpoint");
-                       var query = body.RootElement.GetProperty("input").GetString()!;
-                       var row = dataset.Single(item => item.Query == query);
-                       var responseText = JsonSerializer.Serialize(new { answer = row.Expected });
-                       var responseId = $"response-{row.Id}";
-                       executionResponses.Add(new ResponseItem(row.Id, row.Query, row.Expected, responseText, responseId, true));
-                       return JsonResponse(JsonSerializer.Serialize(new
-                       {
-                           id = responseId,
-                           status = "completed",
-                           output = new[]
-                           {
-                               new { type = "message", content = new[] { new { type = "output_text", text = responseText } } }
-                           }
-                       }));
-                   }
-                   if (path.EndsWith("/openai/v1/evals", StringComparison.Ordinal))
-                       return JsonResponse("{\"id\":\"execute-eval\"}");
-                   if (path.EndsWith("/runs", StringComparison.Ordinal))
-                       return JsonResponse("{\"id\":\"execute-run\",\"status\":\"completed\",\"result_counts\":{\"total\":3,\"passed\":3,\"failed\":0,\"errored\":0}}");
-                   if (path.EndsWith("/output_items", StringComparison.Ordinal))
-                   {
-                       var data = executionResponses.Select(item => new
-                       {
-                           status = "completed",
-                           datasource_item = new { query = item.Query, response = item.Response, response_id = item.ResponseId },
-                           results = new[] { new { name = "coherence", status = "completed", passed = true } }
-                       });
-                       return JsonResponse(JsonSerializer.Serialize(new { data, has_more = false }));
-                   }
-                   if (request.Method == HttpMethod.Delete)
-                       return new HttpResponseMessage(HttpStatusCode.NoContent);
-                   throw new InvalidOperationException($"Unexpected offline REST request: {request.Method} {path}");
-               })))
+        foreach (var (name, mutate) in new (string, Action<JsonArray>)[]
         {
-            var executionReport = new Dictionary<string, object?>();
-            await Execute(executeClient, "test-token", "https://project.example", "model", "judge",
-                "synthetic instructions", dataset, executionReport, 1, 1, 600);
-            Check(agentEndpointCalls == 3 && (bool)executionReport["passed"]!, "agent endpoint and full release workflow");
-            Check(executionReport.ContainsKey("model") && executionReport.ContainsKey("judge_model")
-                  && executionReport.ContainsKey("agent"), "Foundry metadata report");
+            ("missing output items", rows => rows.Clear()),
+            ("empty grader results", rows => rows[0]!["results"] = new JsonArray()),
+            ("failed grader", rows => rows[0]!["results"]![0]!["status"] = "failed"),
+            ("null pass flag", rows => rows[0]!["results"]![0]!["passed"] = null),
+            ("non-boolean pass flag", rows => rows[0]!["results"]![0]!["passed"] = "true"),
+            ("aggregate disagreement", rows => rows[0]!["results"]![0]!["passed"] = false),
+            ("mismatched source evidence", rows => rows[0]!["datasource_item"]!["response_id"] = "unrelated"),
+            ("failed output item", rows => rows[0]!["status"] = "failed")
+        })
+        {
+            var rows = JsonNode.Parse(JsonSerializer.Serialize(outputItems))!.AsArray();
+            mutate(rows);
+            var invalidReplies = new Queue<HttpResponseMessage>(
+            [
+                JsonResponse("{\"id\":\"eval-1\"}"),
+                JsonResponse("{\"id\":\"run-1\",\"status\":\"completed\",\"result_counts\":{\"total\":3,\"passed\":3,\"failed\":0,\"errored\":0}}"),
+                JsonResponse(new JsonObject { ["data"] = rows, ["has_more"] = false }.ToJsonString())
+            ]);
+            using var invalidClient = new HttpClient(new StubHandler((_, _) =>
+                Task.FromResult(invalidReplies.Dequeue())));
+            await ThrowsAsync<InvalidOperationException>(() => CloudEvaluate(invalidClient, "test-token",
+                "https://project.example", apiItems, "judge", new Dictionary<string, object?>(), 600));
+            Console.WriteLine($"PASS: rejected {name}");
+        }
+        foreach (var scenario in new[] { "success", "generation-failure", "cleanup-failure", "already-deleted" })
+        {
+            var executionResponses = new List<ResponseItem>();
+            var agentEndpointCalls = 0;
+            var cleanupCalls = 0;
+            using (var executeClient = new HttpClient(new StubHandler(async (request, cancellationToken) =>
+                   {
+                       Check(request.Headers.Authorization?.Scheme == "Bearer"
+                             && request.Headers.Authorization.Parameter == "test-token",
+                           "Foundry endpoint bearer auth");
+                       var path = request.RequestUri!.AbsolutePath;
+                       if (path.Contains("/deployments/", StringComparison.Ordinal))
+                       {
+                           Check(request.RequestUri.Query == "?api-version=2025-05-01", "deployment metadata API version");
+                           return JsonResponse("{\"modelName\":\"gpt-4.1-mini\",\"modelVersion\":\"2025-04-14\"}");
+                       }
+                       if (path.Contains("/agents/", StringComparison.Ordinal) && path.EndsWith("/versions", StringComparison.Ordinal))
+                       {
+                           Check(request.RequestUri.Query == "?api-version=v1", "agent creation API version");
+                           using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                           Check(body.RootElement.GetProperty("definition").GetProperty("kind").GetString() == "prompt"
+                                 && body.RootElement.GetProperty("definition").GetProperty("instructions").GetString()
+                                 == "synthetic instructions",
+                               "versioned prompt-agent definition request");
+                           return JsonResponse("{\"version\":\"1\"}");
+                       }
+                       if (path.Contains("/endpoint/protocols/openai/responses", StringComparison.Ordinal))
+                       {
+                           agentEndpointCalls++;
+                           if (scenario == "generation-failure" && agentEndpointCalls == 2)
+                               return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                               {
+                                   Content = new StringContent("{\"error\":{\"message\":\"generation unavailable\"}}")
+                               };
+                           using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                           Check(body.RootElement.GetProperty("store").GetBoolean(), "stored agent response");
+                           Check(!body.RootElement.TryGetProperty("agent_reference", out _), "agent-bound response endpoint");
+                           var query = body.RootElement.GetProperty("input").GetString()!;
+                           var row = dataset.Single(item => item.Query == query);
+                           var responseText = JsonSerializer.Serialize(new { answer = row.Expected });
+                           var responseId = $"response-{row.Id}";
+                           executionResponses.Add(new ResponseItem(row.Id, row.Query, row.Expected, responseText, responseId, true));
+                           return JsonResponse(JsonSerializer.Serialize(new
+                           {
+                               id = responseId,
+                               status = "completed",
+                               output = new[]
+                               {
+                                   new { type = "message", content = new[] { new { type = "output_text", text = responseText } } }
+                               }
+                           }));
+                       }
+                       if (path.EndsWith("/openai/v1/evals", StringComparison.Ordinal))
+                           return JsonResponse("{\"id\":\"execute-eval\"}");
+                       if (path.EndsWith("/runs", StringComparison.Ordinal))
+                           return JsonResponse("{\"id\":\"execute-run\",\"status\":\"completed\",\"result_counts\":{\"total\":3,\"passed\":3,\"failed\":0,\"errored\":0}}");
+                       if (path.EndsWith("/output_items", StringComparison.Ordinal))
+                       {
+                           var data = executionResponses.Select(item => new
+                           {
+                               status = "completed",
+                               datasource_item = new { query = item.Query, response = item.Response, response_id = item.ResponseId },
+                               results = new[] { new { name = "coherence", status = "completed", passed = true } }
+                           });
+                           return JsonResponse(JsonSerializer.Serialize(new { data, has_more = false }));
+                       }
+                       if (request.Method == HttpMethod.Delete)
+                       {
+                           cleanupCalls++;
+                           Check(path.EndsWith("/versions/1", StringComparison.Ordinal)
+                                 && request.RequestUri.Query == "?api-version=v1", "agent deletion API version");
+                           return new HttpResponseMessage(scenario == "cleanup-failure" ? HttpStatusCode.Forbidden
+                               : scenario == "already-deleted" ? HttpStatusCode.NotFound : HttpStatusCode.NoContent)
+                           {
+                               Content = new StringContent("{}")
+                           };
+                       }
+                       throw new InvalidOperationException($"Unexpected offline REST request: {request.Method} {path}");
+                   })))
+            {
+                var executionReport = new Dictionary<string, object?>();
+                async Task Run() => await Execute(executeClient, "test-token", "https://project.example", "model", "judge",
+                    "synthetic instructions", dataset, executionReport, 1, 1, 600);
+                if (scenario is "generation-failure" or "cleanup-failure")
+                {
+                    try
+                    {
+                        await Run();
+                        throw new InvalidOperationException("Expected generation/cleanup failure.");
+                    }
+                    catch (HttpRequestException error)
+                    {
+                        RecordFailure(executionReport, error);
+                    }
+                    Check(!(bool)executionReport["passed"]!, "generation/cleanup failure cannot pass");
+                    using var failedReport = JsonDocument.Parse(JsonSerializer.Serialize(executionReport));
+                    var saved = failedReport.RootElement.GetProperty("items");
+                    Check(saved.GetArrayLength() == (scenario == "generation-failure" ? 1 : 3)
+                          && saved[0].GetProperty("response_id").GetString() == $"response-{dataset[0].Id}"
+                          && saved[0].GetProperty("response").GetString() == executionResponses[0].Response,
+                        "failed report retains completed generation evidence");
+                }
+                else
+                {
+                    await Run();
+                    Check(agentEndpointCalls == 3 && (bool)executionReport["passed"]!, "agent endpoint and full release workflow");
+                }
+                Check(cleanupCalls == 1, "temporary agent cleanup on success and generation failure");
+                Check(executionReport.ContainsKey("model") && executionReport.ContainsKey("judge_model")
+                      && executionReport.ContainsKey("agent"), "Foundry metadata report");
+            }
         }
         var timedOutReplies = new Queue<HttpResponseMessage>(
         [

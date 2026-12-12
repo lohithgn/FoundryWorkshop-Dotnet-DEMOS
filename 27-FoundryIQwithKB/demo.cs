@@ -112,7 +112,8 @@ internal static class Lab
     internal static bool HasContent(JsonNode? node) =>
         node is JsonArray array ? array.Count > 0 :
         node is JsonObject obj ? obj.Count > 0 :
-        node is JsonValue value && value.ToJsonString() != "null";
+        node is JsonValue value && (value.TryGetValue<string>(out var text)
+            ? !string.IsNullOrEmpty(text) : value.ToJsonString() != "null");
 }
 
 internal sealed record LabConfig(
@@ -589,7 +590,9 @@ internal static class FoundryDemo
         using var response = await api.RequestAsync(HttpMethod.Post, url, Lab.FoundryScope,
             json: Lab.Object(
                 ("input", JsonValue.Create(question)),
-                ("agent_reference", Lab.Object(("name", JsonValue.Create(Lab.AgentName)))),
+                ("agent_reference", Lab.Object(
+                    ("type", JsonValue.Create("agent_reference")),
+                    ("name", JsonValue.Create(Lab.AgentName)))),
                 ("tool_choice", JsonValue.Create("required"))),
             timeout: TimeSpan.FromSeconds(180), cancellationToken: cancellationToken);
         return await AzureApi.ReadJsonAsync(response, cancellationToken);
