@@ -1,4 +1,5 @@
 #:package Azure.Identity@1.17.2
+#:property TargetFramework=net10.0
 
 using System.IO.Compression;
 using System.Net.Http.Headers;
@@ -9,13 +10,14 @@ using System.Text.Json.Nodes;
 using Azure.Core;
 using Azure.Identity;
 
+#if !DEMO_TESTS
 return await AgentSkills.RunAsync(args);
+#endif
 
 static class AgentSkills
 {
     const string Instructions = "You are a concise workshop assistant.";
     const string ContractCode = "WORKSHOP-BRIEF-V1";
-    static readonly string Root = AppContext.BaseDirectory;
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static async Task<int> RunAsync(string[] args)
@@ -28,7 +30,9 @@ static class AgentSkills
         if (args.Contains("--self-test"))
             return SelfTest();
 
-        var options = Parse(args);
+        Dictionary<string, string?> options;
+        try { options = Parse(args); }
+        catch (ArgumentException error) { return UsageError(error.Message); }
         var endpoint = options.GetValueOrDefault("--project-endpoint") ??
                        Environment.GetEnvironmentVariable("FOUNDRY_PROJECT_ENDPOINT");
         if (!(endpoint ?? "").StartsWith("https://", StringComparison.Ordinal))
@@ -85,6 +89,7 @@ static class AgentSkills
                 if ((string?)body["status"] != "completed" || string.IsNullOrWhiteSpace(text))
                     throw new InvalidOperationException($"Agent did not complete with text: {body["status"]}; {body["error"]}");
                 Console.WriteLine(text);
+                if (body["usage"] is not null) Console.WriteLine($"Token usage: {body["usage"]}");
                 var matched = MatchesContract(text, title);
                 Console.WriteLine($"Exact skill contract match: {matched}");
                 if (useSkill && !matched)
@@ -120,23 +125,25 @@ static class AgentSkills
         }
     }
 
-    static Dictionary<string, string?> Parse(string[] args)
+    internal static Dictionary<string, string?> Parse(string[] args)
     {
         var values = new Dictionary<string, string?>();
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--debug-response") { values[args[i]] = null; continue; }
-            if (args[i] is not ("--project-endpoint" or "--deployment" or "--title") || i + 1 == args.Length)
+            if (args[i] is not ("--project-endpoint" or "--deployment" or "--title") ||
+                i + 1 == args.Length || args[i + 1].StartsWith('-'))
                 throw new ArgumentException($"Unknown or incomplete option: {args[i]}");
             values[args[i]] = args[++i];
         }
         return values;
     }
 
-    static (byte[] Zip, byte[] Content) MakePackage(string name)
+    internal static (byte[] Zip, byte[] Content) MakePackage(string name)
     {
         var path = Path.Combine(Environment.CurrentDirectory, "skills", "workshop-brief", "SKILL.md");
-        var content = File.ReadAllText(path, Encoding.UTF8).Replace("name: workshop-brief\n", $"name: {name}\n", StringComparison.Ordinal);
+        var content = File.ReadAllText(path, Encoding.UTF8).ReplaceLineEndings("\n")
+            .Replace("name: workshop-brief\n", $"name: {name}\n", StringComparison.Ordinal);
         using var buffer = new MemoryStream();
         using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, true))
         using (var writer = new StreamWriter(archive.CreateEntry("SKILL.md").Open(), new UTF8Encoding(false)))
@@ -144,7 +151,7 @@ static class AgentSkills
         return (buffer.ToArray(), Encoding.UTF8.GetBytes(content));
     }
 
-    static string ReadVerifiedSkill(byte[] zip, byte[] expected)
+    internal static string ReadVerifiedSkill(byte[] zip, byte[] expected)
     {
         using var buffer = new MemoryStream(zip);
         using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
@@ -159,7 +166,7 @@ static class AgentSkills
         return Encoding.UTF8.GetString(content.ToArray());
     }
 
-    static bool MatchesContract(string text, string title)
+    internal static bool MatchesContract(string text, string title)
     {
         try
         {
@@ -189,7 +196,7 @@ static class AgentSkills
     static async Task<byte[]> DownloadSkill(HttpClient http, TokenCredential credential, string project, string name, string version)
     {
         using var response = await Send(http, credential, HttpMethod.Get,
-            $"{project}/skills/{Uri.EscapeDataString(name)}/versions/{Uri.EscapeDataString(version)}/files?api-version=v1", null, "Skills=V1Preview");
+            $"{project}/skills/{Uri.EscapeDataString(name)}/versions/{Uri.EscapeDataString(version)}/content?api-version=v1", null, "Skills=V1Preview");
         return await response.Content.ReadAsByteArrayAsync();
     }
 
@@ -201,21 +208,22 @@ static class AgentSkills
         return await ReadJson(response);
     }
 
-    static async Task Delete(HttpClient http, TokenCredential credential, string project, string path)
+    internal static async Task Delete(HttpClient http, TokenCredential credential, string project, string path)
     {
         using var response = await Send(http, credential, HttpMethod.Delete, project + path + "?api-version=v1", null, "Skills=V1Preview");
         if (response.StatusCode != System.Net.HttpStatusCode.NotFound)
             response.EnsureSuccessStatusCode();
     }
 
-    static async Task<HttpResponseMessage> Send(HttpClient http, TokenCredential credential, HttpMethod method, string url, HttpContent? content, string? features = null)
+    internal static async Task<HttpResponseMessage> Send(HttpClient http, TokenCredential credential, HttpMethod method, string url, HttpContent? content, string? features = null)
     {
         var token = await credential.GetTokenAsync(new TokenRequestContext(["https://ai.azure.com/.default"]), CancellationToken.None);
         using var request = new HttpRequestMessage(method, url) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         request.Headers.TryAddWithoutValidation("Foundry-Features", features);
         var response = await http.SendAsync(request);
-        if (!response.IsSuccessStatusCode)
+        if (!response.IsSuccessStatusCode &&
+            !(method == HttpMethod.Delete && response.StatusCode == System.Net.HttpStatusCode.NotFound))
         {
             var detail = await response.Content.ReadAsStringAsync();
             response.Dispose();
@@ -231,12 +239,13 @@ static class AgentSkills
                throw new InvalidDataException("Foundry returned an empty JSON object.");
     }
 
-    static string ResponseText(JsonObject response)
+    internal static string ResponseText(JsonObject response)
     {
+        var text = new StringBuilder();
         foreach (var item in response["output"]?.AsArray() ?? [])
             foreach (var content in item?["content"]?.AsArray() ?? [])
-                if ((string?)content?["type"] == "output_text") return (string?)content["text"] ?? "";
-        return "";
+                if ((string?)content?["type"] == "output_text") text.Append((string?)content["text"]);
+        return text.ToString();
     }
 
     static int SelfTest()

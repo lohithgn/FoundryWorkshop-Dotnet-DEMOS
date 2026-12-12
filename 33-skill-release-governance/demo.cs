@@ -1,4 +1,5 @@
 #:package Azure.Identity@1.17.2
+#:property TargetFramework=net10.0
 
 using System.Net.Http.Headers;
 using System.IO.Compression;
@@ -7,14 +8,16 @@ using System.Text.Json.Nodes;
 using Azure.Core;
 using Azure.Identity;
 
+#if !DEMO_TESTS
 return await ReleaseDemo.Run(args);
+#endif
 
 static class ReleaseDemo
 {
     const string Prefix = "Answer the user's synthetic workshop pricing question using this procedure:\n";
     static readonly string Skills = Path.Combine(Environment.CurrentDirectory, "skills");
 
-    public static async Task<int> Run(string[] args)
+    public static async Task<int> Run(string[] args, HttpClient? transport = null, TokenCredential? authentication = null)
     {
         if (args.Contains("--help") || args.Contains("-h"))
         {
@@ -22,8 +25,11 @@ static class ReleaseDemo
             return 0;
         }
         if (args.Contains("--self-test")) return SelfTest();
-        var endpoint = Value(args, "--project-endpoint") ?? Environment.GetEnvironmentVariable("FOUNDRY_PROJECT_ENDPOINT");
-        var deployment = Value(args, "--deployment") ?? Environment.GetEnvironmentVariable("AZURE_OPENAI_DEPLOYMENT") ?? "gpt-4.1-mini";
+        Dictionary<string, string?> options;
+        try { options = Parse(args); }
+        catch (ArgumentException error) { return Error(error.Message); }
+        var endpoint = options.GetValueOrDefault("--project-endpoint") ?? Environment.GetEnvironmentVariable("FOUNDRY_PROJECT_ENDPOINT");
+        var deployment = options.GetValueOrDefault("--deployment") ?? Environment.GetEnvironmentVariable("AZURE_OPENAI_DEPLOYMENT") ?? "gpt-4.1-mini";
         if (endpoint is null || !endpoint.StartsWith("https://", StringComparison.Ordinal))
             return Error("Set FOUNDRY_PROJECT_ENDPOINT to the deployment's projectEndpoint HTTPS URL.");
         if (string.IsNullOrWhiteSpace(deployment)) return Error("--deployment must not be empty.");
@@ -32,11 +38,11 @@ static class ReleaseDemo
         var name = "pricing-release-" + Guid.NewGuid().ToString("N")[..12];
         var firstBody = Body("v1");
         var secondBody = Body("v2");
-        if (args.Contains("--regression")) secondBody = secondBody.Replace("intro workshop: USD 25", "intro workshop: USD 40", StringComparison.Ordinal);
+        if (options.ContainsKey("--regression")) secondBody = secondBody.Replace("intro workshop: USD 25", "intro workshop: USD 40", StringComparison.Ordinal);
         var bodies = new Dictionary<string, string>();
         var codes = new Dictionary<string, string>();
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-        var credential = new AzureCliCredential();
+        using var http = transport ?? new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        var credential = authentication ?? new AzureCliCredential();
         string? originalVersion = null;
         var skillCreated = false;
         Exception? operationFailure = null;
@@ -99,10 +105,15 @@ static class ReleaseDemo
         }
     }
 
-    static string Body(string version)
+    internal static string Body(string version)
     {
         var text = File.ReadAllText(Path.Combine(Skills, $"pricing-{version}", "SKILL.md"));
-        var parts = text.Split("---\n", 3);
+        return ParseBody(text);
+    }
+
+    internal static string ParseBody(string text)
+    {
+        var parts = text.ReplaceLineEndings("\n").Split("---\n", 3);
         if (parts.Length != 3) throw new InvalidDataException("Pricing skill frontmatter is malformed.");
         return parts[2].Trim();
     }
@@ -119,7 +130,7 @@ static class ReleaseDemo
 
     static async Task SetDefault(HttpClient http, TokenCredential credential, string project, string name, string version)
     {
-        await Json(http, credential, HttpMethod.Patch, $"{project}/skills/{Uri.EscapeDataString(name)}?api-version=v1",
+        await Json(http, credential, HttpMethod.Post, $"{project}/skills/{Uri.EscapeDataString(name)}?api-version=v1",
             new JsonObject { ["default_version"] = version });
         if (await GetDefault(http, credential, project, name) != version)
             throw new InvalidOperationException($"Skill default readback mismatch: expected {version}.");
@@ -156,24 +167,26 @@ static class ReleaseDemo
             if (!MatchesContract(value, workshop, price, codes[resolved]))
                 throw new InvalidOperationException($"Release gate failed: unexpected response {text}.");
             Console.WriteLine($"PASS {consumer}: {resolved} {workshop} {text}");
+            if (response["usage"] is not null) Console.WriteLine($"Usage: {response["usage"]}");
             return resolved;
         }
         finally { await Delete(http, credential, project, $"/agents/{Uri.EscapeDataString(agentName)}/versions/{Uri.EscapeDataString(agentVersion)}"); }
     }
 
-    static string Text(JsonObject response)
+    internal static string Text(JsonObject response)
     {
+        var text = new StringBuilder();
         foreach (var item in response["output"]?.AsArray() ?? [])
             foreach (var content in item?["content"]?.AsArray() ?? [])
-                if ((string?)content?["type"] == "output_text") return (string?)content["text"] ?? "";
-        return "";
+                if ((string?)content?["type"] == "output_text") text.Append((string?)content["text"]);
+        return text.ToString();
     }
 
     static async Task<string> DownloadBody(HttpClient http, TokenCredential credential, string project, string name, string version, string expected)
     {
         var token = await credential.GetTokenAsync(new TokenRequestContext(["https://ai.azure.com/.default"]), CancellationToken.None);
         using var request = new HttpRequestMessage(HttpMethod.Get,
-            $"{project}/skills/{Uri.EscapeDataString(name)}/versions/{Uri.EscapeDataString(version)}/files?api-version=v1");
+            $"{project}/skills/{Uri.EscapeDataString(name)}/versions/{Uri.EscapeDataString(version)}/content?api-version=v1");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         request.Headers.TryAddWithoutValidation("Foundry-Features", "Skills=V1Preview");
         using var response = await http.SendAsync(request);
@@ -226,10 +239,18 @@ static class ReleaseDemo
                (string?)value["skill_code"] == code;
     }
 
-    static string? Value(string[] args, string name)
+    internal static Dictionary<string, string?> Parse(string[] args)
     {
-        var index = Array.IndexOf(args, name);
-        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+        var values = new Dictionary<string, string?>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--regression") { values[args[i]] = null; continue; }
+            if (args[i] is not ("--project-endpoint" or "--deployment") ||
+                i + 1 == args.Length || args[i + 1].StartsWith('-'))
+                throw new ArgumentException($"Unknown or incomplete option: {args[i]}");
+            values[args[i]] = args[++i];
+        }
+        return values;
     }
 
     static int Error(string message) { Console.Error.WriteLine(message); return 2; }

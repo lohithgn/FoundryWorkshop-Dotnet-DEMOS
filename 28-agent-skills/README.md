@@ -9,6 +9,8 @@ regression harness with:
 ```bash
 dotnet restore demo.cs
 dotnet build demo.cs
+dotnet restore test_demo.cs
+dotnet build test_demo.cs
 dotnet run --file test_demo.cs
 dotnet run --file demo.cs -- --help
 dotnet run --file demo.cs -- --title "Responsible AI workshop"
@@ -17,6 +19,9 @@ dotnet run --file demo.cs -- --title "Responsible AI workshop"
 The live command requires .NET 10, Azure CLI, `az login`, the documented project
 endpoint and deployment, plus preview Skills API access. Live Azure behavior has
 not been run as part of this migration.
+
+The offline harness checks the production package/contract helpers, concatenated
+response text, malformed CLI options, and DELETE-only 404 cleanup handling.
 
 The original Python files and the Python commands below are retained unchanged
 temporarily for the root runner during staged integration. They are transitional,

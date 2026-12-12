@@ -8,6 +8,8 @@ solution file is required. From this folder:
 ```bash
 dotnet restore demo.cs
 dotnet build demo.cs
+dotnet restore test_demo.cs
+dotnet build test_demo.cs
 dotnet run --file test_demo.cs
 dotnet run --file demo.cs -- --help
 dotnet run --file demo.cs -- --regression
@@ -16,6 +18,11 @@ dotnet run --file demo.cs -- --regression
 The live command requires .NET 10, Azure CLI, `az login`, the documented project
 endpoint and deployment, and preview Skills API access. Live Azure behavior has
 not been run as part of this migration.
+
+The offline harness exercises the production release flow through an in-memory
+HTTP handler: both gates before promotion, pinned-version isolation, rollback
+before cleanup, candidate regressions, post-promotion failures, full response
+text, CRLF skills and malformed arguments. These are not live service passes.
 
 The original Python files and commands below are retained unchanged temporarily
 for the root runner during staged integration. They are transitional, not the
