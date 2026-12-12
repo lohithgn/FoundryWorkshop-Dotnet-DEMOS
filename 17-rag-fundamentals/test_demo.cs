@@ -2,6 +2,8 @@
 #:property DefineConstants=TEST_HARNESS
 #:include demo.cs
 using System.Text.Json.Nodes;
+using System.Net;
+using Azure.Core;
 
 public static class Program
 {
@@ -78,7 +80,55 @@ public static class Program
         True(!Demo.IsServiceRoot("https://example.org/path"));
         var schema=Demo.IndexDefinition("test");
         Equal(1536,schema["fields"]![3]!["dimensions"]!.GetValue<int>());
+
+        using var handler=new StalledSearchHandler();
+        using var http=new HttpClient(handler){Timeout=TimeSpan.FromMilliseconds(50)};
+        using var search=new SearchClient("https://offline.invalid",new OfflineCredential(),http);
+        using var watchdog=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            await search.CountAsync("test",watchdog.Token);
+            throw new InvalidOperationException("Accepted a stalled Search response.");
+        }
+        catch(OperationCanceledException)
+        {
+            True(!watchdog.IsCancellationRequested);
+            Equal(4,handler.Requests);
+            Equal(4,handler.CancelledBodies);
+        }
         Console.WriteLine($"17-rag-fundamentals: {assertions} offline assertions passed.");
         return 0;
+    }
+
+    private sealed class OfflineCredential:TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext context,CancellationToken token)=>
+            new("offline",DateTimeOffset.UtcNow.AddMinutes(5));
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext context,CancellationToken token)=>
+            ValueTask.FromResult(GetToken(context,token));
+    }
+
+    private sealed class StalledSearchHandler:HttpMessageHandler
+    {
+        public int Requests{get;private set;}
+        public int CancelledBodies{get;private set;}
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            Requests++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {Content=new StalledContent(()=>CancelledBodies++)});
+        }
+    }
+
+    private sealed class StalledContent(Action cancelled):HttpContent
+    {
+        protected override bool TryComputeLength(out long length){length=0;return false;}
+        protected override Task SerializeToStreamAsync(Stream stream,TransportContext? context)=>
+            throw new InvalidOperationException("Response body must be read with cancellation.");
+        protected override async Task SerializeToStreamAsync(Stream stream,TransportContext? context,CancellationToken token)
+        {
+            try{await Task.Delay(Timeout.InfiniteTimeSpan,token);}
+            catch(OperationCanceledException){cancelled();throw;}
+        }
     }
 }

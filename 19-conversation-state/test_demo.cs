@@ -71,7 +71,7 @@ public static class Program
             Equal("show",mode.Action);
             Console.WriteLine($"19-conversation-state: {assertions} offline assertions passed.");
         }
-        finally{Directory.Delete(directory,true);}
+        finally{SqliteConnection.ClearAllPools();Directory.Delete(directory,true);}
         return 0;
     }
 }

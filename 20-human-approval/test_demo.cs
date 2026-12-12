@@ -69,7 +69,8 @@ public static class Program
             Task<JsonObject> Mismatch(JsonObject _,CancellationToken __)=>Task.FromResult(ToolResponse(Action(5)));
             try{await Demo.ModelActionAsync(Mismatch,"model",4);throw new InvalidOperationException("Accepted changed attendee count.");}
             catch(InvalidOperationException error)when(error.Message.Contains("differs",StringComparison.Ordinal)){assertions++;}
-            Equal(action.ToJsonString(),(await Demo.ModelActionAsync(Send,"model",4)).ToJsonString());
+            Task<JsonObject> Stop(JsonObject _,CancellationToken __)=>Task.FromResult(ToolResponse(action,"stop"));
+            Equal(action.ToJsonString(),(await Demo.ModelActionAsync(Stop,"model",4)).ToJsonString());
             foreach(var invalid in new[]{ToolResponse(action,"length"),ToolResponse(action,"stop",refusal:"Cannot comply.")})
             {
                 Task<JsonObject> Invalid(JsonObject _,CancellationToken __)=>Task.FromResult(invalid);
@@ -90,7 +91,7 @@ public static class Program
             catch(ArgumentException error)when(error.Message.Contains("digest",StringComparison.Ordinal)){assertions++;}
             Console.WriteLine($"20-human-approval: {assertions} offline assertions passed.");
         }
-        finally{Directory.Delete(directory,true);}
+        finally{SqliteConnection.ClearAllPools();Directory.Delete(directory,true);}
         return 0;
     }
     private static long Scalar(SqliteConnection db,string sql){using var command=db.CreateCommand();command.CommandText=sql;return (long)command.ExecuteScalar()!;}

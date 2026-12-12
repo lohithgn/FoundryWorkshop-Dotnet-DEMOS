@@ -47,6 +47,16 @@ public static class Program
               ["usage"]=new JsonObject{["prompt_tokens"]=10,["completion_tokens"]=2} }),
             "alias",Demo.Cases[0],[1,2]);
         Equal(0,Demo.ExitCode([failed,successful]));
+        var correct=successful with { Score=new(true,true,Demo.Cases[0].Expected,null) };
+        var mixed=Demo.Summary([correct,successful,failed]);
+        Equal(1.0/3,mixed["accuracy"]!.GetValue<double>());
+        Equal(2.0/3,mixed["schema_compliance"]!.GetValue<double>());
+        var mostlyCorrect=Demo.Summary(Enumerable.Repeat(correct,17).Append(failed).ToArray());
+        Equal(17.0/18,mostlyCorrect["accuracy"]!.GetValue<double>());
+        Equal(17.0/18,mostlyCorrect["schema_compliance"]!.GetValue<double>());
+        var empty=Demo.Summary([]);
+        Equal<JsonNode?>(null,empty["accuracy"]);
+        Equal<JsonNode?>(null,empty["schema_compliance"]);
         var successRow=Demo.RecordJson(("mini","alias",1,Demo.Cases[0],successful));
         True(successRow.ContainsKey("prediction"));True(successRow.ContainsKey("raw"));
         True(!successRow.ContainsKey("transport_error"));

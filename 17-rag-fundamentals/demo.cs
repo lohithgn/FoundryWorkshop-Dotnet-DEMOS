@@ -319,8 +319,10 @@ public sealed class OpenAiClient:IDisposable
 public sealed class SearchClient:IDisposable
 {
     private const string ApiVersion="2024-07-01";
-    private readonly TokenCredential credential;private readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(60)};private readonly Uri endpoint;
-    public SearchClient(string url,TokenCredential credential){this.credential=credential;endpoint=new Uri(url.TrimEnd('/')+"/");}
+    private readonly TokenCredential credential;private readonly HttpClient http;private readonly Uri endpoint;
+    public SearchClient(string url,TokenCredential credential):this(url,credential,new HttpClient{Timeout=TimeSpan.FromSeconds(60)}){}
+    internal SearchClient(string url,TokenCredential credential,HttpClient http)
+    {this.credential=credential;this.http=http;endpoint=new Uri(url.TrimEnd('/')+"/");}
     private async Task<JsonNode?> SendAsync(HttpMethod method,string path,JsonNode? body=null,CancellationToken cancellationToken=default)
     {
         for(var attempt=0;;attempt++)
@@ -331,8 +333,10 @@ public sealed class SearchClient:IDisposable
                 var uri=new Uri(endpoint,path+(path.Contains('?')?"&":"?")+"api-version="+ApiVersion);
                 using var request=new HttpRequestMessage(method,uri);request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token.Token);
                 if(body is not null)request.Content=new StringContent(body.ToJsonString(),Encoding.UTF8,"application/json");
-                using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellationToken);
-                var text=await response.Content.ReadAsStringAsync(cancellationToken);
+                using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(http.Timeout);
+                using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
+                var text=await response.Content.ReadAsStringAsync(timeout.Token);
                 if(!response.IsSuccessStatusCode)throw new ServiceException((int)response.StatusCode,text);
                 return string.IsNullOrWhiteSpace(text)?null:JsonNode.Parse(text);
             }

@@ -94,7 +94,8 @@ Search: durable index, keyword/vector ranking and hybrid fusion.
 
 ## Offline tests and Bicep validation
 
-No credentials, network, or installed SDKs are needed for these unit tests:
+The .NET 10 SDK and restored packages are required; Azure credentials and live
+service access are not needed for these unit tests:
 
 ```sh
 dotnet run --file test_demo.cs
@@ -104,7 +105,8 @@ az bicep build --file infra/main.bicep --stdout > .azure/template.json
 
 Tests cover lossless chunking, labeled metrics, distinct retrieval modes, citation
 and quote rejection, abstention, model request boundaries, bounded model-readiness
-retry and bounded indexing wait.
+retry, bounded indexing wait, and cancellation of stalled Search response bodies.
+Each Search attempt has a 60-second timeout covering both headers and body reads.
 They do not prove live service availability, model quality, or Azure permissions.
 
 ## Live rerun (2026-10-26)

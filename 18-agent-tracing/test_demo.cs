@@ -82,11 +82,10 @@ public static class Program
         {
             try
             {
-                var bad=new Demo.Options(["--endpoint","https://model.example","--connection-string","x","--slow-seconds",value]);
-                if(double.IsFinite(bad.SlowSeconds)&&bad.SlowSeconds>=0&&bad.SlowSeconds<=30)continue;
-                throw new ArgumentException();
+                await Demo.RunAsync(["--endpoint","https://model.example","--connection-string","x","--slow-seconds",value]);
+                throw new InvalidOperationException($"Accepted invalid --slow-seconds {value}.");
             }
-            catch(ArgumentException){assertions++;}
+            catch(CliException error) when(error.Message.Contains("--slow-seconds",StringComparison.Ordinal)){assertions++;}
         }
         Console.WriteLine($"18-agent-tracing: {assertions} offline assertions passed.");
         return 0;

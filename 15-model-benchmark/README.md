@@ -58,7 +58,7 @@ az bicep build --file infra/main.bicep --stdout >/dev/null
 ```
 
 Tests are offline; they check labeled scoring, invalid schemas, refusal,
-truncation, latency quantiles, pricing, and transport errors. Allow time for RBAC
+truncation, fractional accuracy/schema ratios, latency quantiles, pricing, and transport errors. Allow time for RBAC
 propagation before live execution. A 403 is a role issue; a 404 can be a deployment
 alias/region issue; a 429 indicates quota/rate limits.
 
