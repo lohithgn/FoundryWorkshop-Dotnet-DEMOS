@@ -85,6 +85,17 @@ To deploy, test and run the lab through the shared runner, from the repository r
 dotnet run --file deploy.cs -- --demo 41 --location eastus2
 ```
 
+To deploy manually instead, from this lab directory, write the same root-shaped
+`.azure/deployment.json` that the runner saves:
+
+```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+mkdir -p .azure
+az group create --name rg-foundry-content-understanding-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+SUBSCRIPTION="$(az account show --query id -o tsv)"
+az deployment group create --resource-group rg-foundry-content-understanding-demo --name content-understanding-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query "{subscription:'$SUBSCRIPTION',resourceGroup:'rg-foundry-content-understanding-demo',outputs:properties.outputs}" -o json > .azure/deployment.json
+```
+
 `generate_assets.cs` rewrites the committed PDF/WAV fixtures when run without
 `--help`; audio regeneration requires macOS `say`. After an authorized deployment,
 run the service preflight and live demo using the existing output mappings:

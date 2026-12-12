@@ -28,6 +28,17 @@ To deploy, test and run the lab through the shared runner, from the repository r
 dotnet run --file deploy.cs -- --demo 44 --location eastus2
 ```
 
+To deploy manually instead, from this lab directory:
+
+```bash
+az account set --subscription "<subscription-id>"
+mkdir -p .azure
+az group create --name rg-foundry-evaluation-optimizer-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --resource-group rg-foundry-evaluation-optimizer-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
+  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+dotnet run --file demo.cs -- --preflight
+dotnet run --file demo.cs
+```
 From this lab directory, restore/build and run safe help and offline checks:
 
 ```bash
