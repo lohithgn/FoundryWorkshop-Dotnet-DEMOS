@@ -45,6 +45,27 @@ dotnet run --file test_demo.cs
 
 ## Deploy and run
 
+### Deploy with azd
+
+Install the Azure Developer CLI and use a signed-in Azure user with permission
+to create resources and role assignments. From this folder, select your
+subscription and an environment name, then provision the lab:
+
+```bash
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
+
+The post-provision hook uses the shared `../tools/azd-hooks.cs` from the azd
+pilot. To remove an azd deployment, run `azd down`; the standalone cleanup
+helper below manages only its own recorded deployment.
+
 To deploy and run the live demonstration from the single-lab helper:
 
 ```bash
@@ -63,7 +84,7 @@ PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az provider register --namespace Microsoft.CognitiveServices --wait
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.endpoint.value -o tsv)"
@@ -101,6 +122,8 @@ dotnet run --file deploy_lab.cs -- --help
 dotnet run --file cleanup.cs -- --help
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 The following invalid-argument checks exit nonzero before any Azure operations:
