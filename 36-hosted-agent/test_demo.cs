@@ -2,7 +2,6 @@
 #:property TargetFramework=net10.0
 #:property JsonSerializerIsReflectionEnabledByDefault=true
 #:include HostedCore.cs
-#:include PublicationCli.cs
 
 using System.Text.Json;
 using System.Text;
@@ -14,24 +13,6 @@ void Check(bool condition, string name)
     Console.WriteLine($"PASS {name}");
     passed++;
 }
-
-var subscription = "00000000-0000-0000-0000-000000000001";
-var cli = PublicationCli.CreateStart(subscription, "acr", "build", "--registry", "workshop", "context & spaces");
-if (OperatingSystem.IsWindows())
-{
-    Check(cli.FileName == "cmd.exe" && cli.Environment["FOUNDRY_CLI_ARG_4"] == "context & spaces" &&
-        cli.Environment["FOUNDRY_CLI_ARG_5"] == "--subscription" &&
-        cli.Environment["FOUNDRY_CLI_ARG_6"] == subscription &&
-        cli.Arguments.Contains("\"%FOUNDRY_CLI_ARG_4%\""),
-        "Windows publisher quotes context and selects recorded subscription");
-}
-else
-{
-    Check(cli.FileName == "az" && cli.ArgumentList.TakeLast(2).SequenceEqual(["--subscription", subscription]) &&
-        cli.ArgumentList.Contains("context & spaces"), "publisher preserves arguments and selects recorded subscription");
-}
-try { PublicationCli.CreateStart("", "acr", "build"); throw new Exception("accepted missing subscription"); }
-catch (ArgumentException) { Check(true, "publisher rejects missing subscription instead of using CLI default"); }
 
 Check(JsonSerializer.Serialize(HostedAgent.HostedCore.Quote(3)).Contains("\"total\":75"), "authoritative USD price");
 var validBody = Encoding.UTF8.GetBytes("""{"attendees":3}""");

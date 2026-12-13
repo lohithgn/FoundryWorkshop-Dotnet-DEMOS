@@ -5,7 +5,6 @@
 #:package Azure.AI.Projects.Agents@3.0.0-beta.6
 #:package Azure.AI.Extensions.OpenAI@3.0.0-beta.6
 #:include HostedCore.cs
-#:include PublicationCli.cs
 
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -184,9 +183,8 @@ static class HostedDemo
 
     static async Task RunAzAsync(CancellationToken ct, params string[] arguments)
     {
-        using var state = JsonDocument.Parse(File.ReadAllText(Path.Combine(State, "deployment.json")));
-        var subscription = state.RootElement.GetProperty("subscription").GetString()!;
-        var start = PublicationCli.CreateStart(subscription, arguments);
+        var start = new System.Diagnostics.ProcessStartInfo("az") { UseShellExecute = false };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("Could not start Azure CLI.");
         await process.WaitForExitAsync(ct);
         if (process.ExitCode != 0) throw new InvalidOperationException($"az {arguments[0]} {arguments[1]} failed.");
