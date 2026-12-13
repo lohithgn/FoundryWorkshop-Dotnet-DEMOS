@@ -12,7 +12,7 @@ param capacity int = 10
 param functionLocation string = location
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-32-browser-runbook-${environmentName}'
+  name: 'rg-foundry-browser-runbook-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'

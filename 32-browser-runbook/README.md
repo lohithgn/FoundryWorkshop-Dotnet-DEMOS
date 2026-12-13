@@ -167,7 +167,7 @@ azd up
 
 In PowerShell, use `$env:BROWSER_AUTOMATION_CONNECTION_NAME = "browser-workspace"`
 instead of `export`. The resource group is
-`rg-foundry-32-browser-runbook-<environment-name>`. Set
+`rg-foundry-browser-runbook-<environment-name>`. Set
 `AZURE_FUNCTION_LOCATION` with `azd env set` if Function hosting should use
 a different region (it defaults to `eastus` independently of `AZURE_LOCATION`).
 The postprovision hook uses `../tools/azd-hooks.cs` from the azd pilot to write
