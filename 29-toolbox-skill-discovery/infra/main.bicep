@@ -5,7 +5,7 @@ param location string
 param principalId string
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-29-toolbox-skill-discovery-${environmentName}'
+  name: 'rg-foundry-toolbox-skill-discovery-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
