@@ -1,77 +1,40 @@
-targetScope = 'resourceGroup'
+targetScope = 'subscription'
 
-param location string = 'eastus2'
+param environmentName string
+param location string
 param principalId string
-param accountName string = 'benchmark-${uniqueString(resourceGroup().id)}'
 @allowed(['User', 'ServicePrincipal', 'Group'])
 param principalType string = 'User'
 @minValue(1)
 param capacity int = 10
 param routerVersion string = '2025-11-18'
 
-var securityTags = {
-  SecurityControl: 'Ignore'
-  SecurityExemption: 'StorageAccountKeyAccess'
-}
-
-resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
-  tags: securityTags
-  name: accountName
+resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
+  name: 'rg-foundry-model-benchmark-${environmentName}'
   location: location
-  kind: 'AIServices'
-  sku: { name: 'S0' }
-  properties: {
-    customSubDomainName: accountName
-    allowProjectManagement: true
-    disableLocalAuth: true
-    publicNetworkAccess: 'Enabled'
+  tags: {
+    SecurityControl: 'Ignore'
+    SecurityExemption: 'StorageAccountKeyAccess'
+    managedBy: 'foundry-lab-script'
+    lab: '15-model-benchmark'
+    'azd-env-name': environmentName
   }
 }
 
-resource mini 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = {
-  tags: securityTags
-  parent: account
-  name: 'benchmark-mini'
-  sku: { name: 'GlobalStandard', capacity: capacity }
-  properties: {
-    model: { format: 'OpenAI', name: 'gpt-4.1-mini', version: '2025-04-14' }
-  }
-}
-
-resource full 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = {
-  tags: securityTags
-  parent: account
-  name: 'benchmark-full'
-  sku: { name: 'GlobalStandard', capacity: capacity }
-  properties: {
-    model: { format: 'OpenAI', name: 'gpt-4.1', version: '2025-04-14' }
-  }
-  dependsOn: [mini]
-}
-
-resource router 'Microsoft.CognitiveServices/accounts/deployments@2025-10-01-preview' = {
-  tags: securityTags
-  parent: account
-  name: 'model-router'
-  sku: { name: 'GlobalStandard', capacity: capacity }
-  properties: {
-    model: { format: 'OpenAI', name: 'model-router', version: routerVersion }
-  }
-  dependsOn: [full]
-}
-
-var roleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
-resource inferenceRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(account.id, principalId, roleId)
-  scope: account
-  properties: {
-    roleDefinitionId: roleId
+module lab 'resources.bicep' = {
+  name: 'lab'
+  scope: group
+  params: {
+    location: location
     principalId: principalId
     principalType: principalType
+    capacity: capacity
+    routerVersion: routerVersion
   }
 }
 
-output endpoint string = 'https://${account.name}.openai.azure.com/'
-output deployment string = mini.name
-output alternateDeployment string = full.name
-output routerDeployment string = router.name
+output AZURE_RESOURCE_GROUP string = group.name
+output AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint
+output AZURE_OPENAI_DEPLOYMENT string = lab.outputs.deployment
+output AZURE_OPENAI_ALTERNATE_DEPLOYMENT string = lab.outputs.alternateDeployment
+output AZURE_OPENAI_ROUTER_DEPLOYMENT string = lab.outputs.routerDeployment

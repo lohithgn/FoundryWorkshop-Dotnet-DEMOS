@@ -78,6 +78,30 @@ dotnet build generate_assets.cs --no-restore
 dotnet run --file generate_assets.cs -- --help
 ```
 
+## Deploy with azd
+
+Requires the .NET 10 SDK, Azure CLI, Azure Developer CLI, and a signed-in user
+with permission to create resources and role assignments. The preprovision hook
+runs the model catalog and quota preflight before any resources are created.
+Set the deployment location and the signed-in user's object ID in the azd
+environment, then provision:
+
+```bash
+az login
+azd auth login
+azd env new content-understanding
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd provision
+```
+
+The postprovision hook records the deployment outputs in `.azure/deployment.json`,
+which the demo reads directly. Run the demo from this directory after provisioning:
+
+```bash
+dotnet run --file demo.cs
+```
+
 To deploy, test and run the lab through the shared runner, from the repository root:
 
 ```bash

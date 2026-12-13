@@ -51,6 +51,31 @@ API reported P0v3 capacity. Validate deployment, not just the quota listing.
 
 ## Deploy
 
+### Deploy with azd
+
+Install the [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
+then from this folder:
+
+```bash
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_FUNCTION_LOCATION westus2 # Optional; this is the default.
+azd up
+eval "$(azd env get-values)" # Bash/Zsh
+dotnet run --file demo.cs
+```
+
+Select a subscription and sign in as a user with resource-creation and
+role-assignment permissions. `azd up` creates billable resources in
+`rg-foundry-agent-tools-<environment-name>` and exports the deployment outputs.
+Run the demo from this folder so it can read `openapi.json`. The post-provision
+hook records deployment outputs in `.azure/deployment.json` for the root runner.
+Use `azd down` to delete the azd environment's resources when finished; the
+lab-local `cleanup.cs` manages only deployments made by `deploy_lab.cs`.
+
+### Deploy with Azure CLI or the lab helper
+
 From this folder in Bash/Zsh:
 
 Alternatively, the lab-local .NET deploy helper creates billable resources, runs
@@ -77,7 +102,7 @@ RESOURCE_GROUP="rg-foundry-agent-tools-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" \
-  --name agent-tools-demo --template-file infra/main.bicep \
+  --name agent-tools-demo --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show \
@@ -129,6 +154,8 @@ this demo and passes both endpoint outputs automatically.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs

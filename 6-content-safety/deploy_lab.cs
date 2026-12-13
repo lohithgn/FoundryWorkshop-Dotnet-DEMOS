@@ -44,8 +44,8 @@ static async Task<int> MainAsync(string[] arguments)
     var lab = Environment.CurrentDirectory;
     var labName = Path.GetFileName(lab.TrimEnd(Path.DirectorySeparatorChar));
     var requiredInputs = labName == "4-agent-tools"
-        ? new[] { "infra/main.bicep", "demo.cs", "test_demo.cs", "openapi.json" }
-        : new[] { "infra/main.bicep", "demo.cs", "test_demo.cs" };
+        ? new[] { "infra/resources.bicep", "demo.cs", "test_demo.cs", "openapi.json" }
+        : new[] { "infra/resources.bicep", "demo.cs", "test_demo.cs" };
     foreach (var required in requiredInputs)
         if (!File.Exists(Path.Combine(lab, required))) throw new ArgumentException($"Missing lab input: {required}");
     var statePath = Path.Combine(lab, ".azure", "lab-deployment.json");
@@ -100,7 +100,7 @@ static async Task<int> MainAsync(string[] arguments)
 
         state["stage"] = "deployment";
         WriteState();
-        var template = Path.Combine(lab, "infra/main.bicep");
+        var template = Path.Combine(lab, "infra/resources.bicep");
         using var compiled = JsonDocument.Parse(Run("az", ["bicep", "build", "--file", template, "--stdout"], lab, capture: true));
         Run("az", ["bicep", "lint", "--file", template], lab);
         var providers = compiled.RootElement.GetProperty("resources").EnumerateArray()

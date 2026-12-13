@@ -67,7 +67,7 @@ internal static class DeployLab
             Console.Write(tests.Out);
             if (tests.ExitCode != 0) { Console.Error.Write(tests.Error); return tests.ExitCode; }
         }
-        var template = Path.Combine(Lab, "infra", "main.bicep");
+        var template = Path.Combine(Lab, "infra", "resources.bicep");
         var compiledText = await Az("bicep", "build", "--file", template, "--stdout");
         var compiled = JsonDocument.Parse(compiledText).RootElement;
         var lint = await Run("az", "bicep", "lint", "--file", template);

@@ -49,12 +49,34 @@ preview operations or a missing resource list fails explicitly.
 
 From the repository root, the shared runner discovers this folder:
 
+The shared runner requires the azd pilot's `resources.bicep` support.
+
 ```bash
 az login
 dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 29
 ```
 
-Or from this folder:
+### Deploy with azd
+
+From this folder, install the Azure Developer CLI and run:
+
+```bash
+az login
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+eval "$(azd env get-values)"
+dotnet run --file demo.cs --framework net10.0
+```
+
+Select the subscription and location when prompted. The post-provision hook
+requires the shared `tools/azd-hooks.cs` from the azd pilot. To remove the
+resources, run `azd down` from this folder.
+
+### Deploy manually
+
+From this folder:
 
 ```bash
 az login
@@ -62,7 +84,7 @@ RESOURCE_GROUP=rg-foundry-toolbox-skill-discovery-demo
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep --parameters principalId="$PRINCIPAL_ID"
+  --template-file infra/resources.bicep --parameters principalId="$PRINCIPAL_ID"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.deployment.value -o tsv)
 dotnet restore demo.cs
@@ -108,6 +130,8 @@ causes Foundry to reject it with HTTP 400, `Expected string, got Null`.
 dotnet run --file test_demo.cs --framework net10.0
 az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 Offline tests exercise production discovery, tool-loop and REST/MCP wire payloads

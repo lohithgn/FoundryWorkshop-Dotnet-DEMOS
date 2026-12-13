@@ -7,7 +7,8 @@ var checks = new (string Name, Action Run)[]
 {
     ("default prompts and custom request contract", TestPrompts),
     ("service completion and failure validation", TestCompletion),
-    ("invalid configuration fails before authentication", TestCli)
+    ("invalid configuration fails before authentication", TestCli),
+    ("azd and lab deployment contracts", TestDeploymentLayout)
 };
 var failures = new List<string>();
 foreach (var (name, run) in checks)
@@ -75,6 +76,35 @@ static void TestCli()
     var blankDeployment = RunApp("--endpoint", "https://example.com", "--deployment", " ");
     True(blankDeployment.ExitCode != 0);
     Contains("--deployment must not be empty", blankDeployment.Output);
+}
+
+static void TestDeploymentLayout()
+{
+    var lab = Path.Combine(Environment.CurrentDirectory, "1-model-router");
+    if (!File.Exists(Path.Combine(lab, "demo.cs"))) lab = Environment.CurrentDirectory;
+    var wrapper = File.ReadAllText(Path.Combine(lab, "infra", "main.bicep"));
+    var resources = File.ReadAllText(Path.Combine(lab, "infra", "resources.bicep"));
+    var helper = File.ReadAllText(Path.Combine(lab, "deploy_lab.cs"));
+    var parameters = JsonNode.Parse(File.ReadAllText(Path.Combine(lab, "infra", "main.parameters.json")))!["parameters"]!;
+
+    Contains("targetScope = 'subscription'", wrapper);
+    Contains("name: 'rg-foundry-model-router-${environmentName}'", wrapper);
+    Contains("module lab 'resources.bicep'", wrapper);
+    Contains("empty(accountName) ? 'foundry-router-${uniqueString(group.id)}' : accountName", wrapper);
+    Contains("output AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint", wrapper);
+    Contains("output AZURE_OPENAI_DEPLOYMENT string = lab.outputs.deployment", wrapper);
+    Contains("output AZURE_OPENAI_ACCOUNT_RESOURCE_ID string = lab.outputs.accountResourceId", wrapper);
+    Contains("targetScope = 'resourceGroup'", resources);
+    Contains("infra/resources.bicep", helper);
+    True(!helper.Contains("infra/main.bicep", StringComparison.Ordinal));
+    foreach (var (name, value) in new[]
+    {
+        ("environmentName", "${AZURE_ENV_NAME}"), ("location", "${AZURE_LOCATION}"),
+        ("principalId", "${AZURE_PRINCIPAL_ID}"), ("accountName", "${AZURE_ACCOUNT_NAME=}"),
+        ("deploymentName", "${AZURE_DEPLOYMENT_NAME=model-router}"),
+        ("modelVersion", "${AZURE_MODEL_VERSION=2025-11-18}"), ("capacity", "${AZURE_CAPACITY=10}")
+    })
+        Equal(value, parameters[name]!["value"]!.ToString());
 }
 
 static (int ExitCode, string Output) RunApp(params string[] arguments)

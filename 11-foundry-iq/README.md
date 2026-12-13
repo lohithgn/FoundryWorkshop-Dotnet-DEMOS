@@ -50,6 +50,32 @@ and `gpt-4.1-mini` quota. The template deploys:
 - Foundry User (role ID `53ca6127-db72-4b80-b1b0-d745d6d5456d`,
   formerly Azure AI User) on the project for the presenter.
 
+### Deploy with azd
+
+From this folder, use the Azure Developer CLI and .NET 10 SDK:
+The shared `tools/azd-hooks.cs` from the azd pilot is required for the
+postprovision hook.
+
+```bash
+azd auth login
+azd init
+azd env set AZURE_PRINCIPAL_ID "<user-object-id>"
+# Optional: Search defaults to westus2 independently of AZURE_LOCATION.
+azd env set AZURE_SEARCH_LOCATION westus2
+azd up
+```
+
+The template assigns User roles to `AZURE_PRINCIPAL_ID`. After provisioning,
+load the azd outputs before running the demo:
+
+```bash
+eval "$(azd env get-values)"
+dotnet run --file demo.cs --
+```
+
+Use `azd down` to remove the azd-managed resource group when finished. The
+standalone `cleanup.cs` only handles deployments recorded by `deploy_lab.cs`.
+
 Run from this folder in Bash/Zsh:
 
 ```bash
@@ -61,7 +87,7 @@ RESOURCE_GROUP="rg-foundry-foundry-iq-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create -g "$RESOURCE_GROUP" -n demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 searchLocation=westus2
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" -n demo \
   --query properties.outputs.endpoint.value -o tsv)"
@@ -109,7 +135,8 @@ choose another supported Search region if Azure rejects provisioning.
 An existing Search service cannot be moved to a different region in place:
 use a new dedicated resource group when changing its region.
 
-The root runner supports the same override:
+Once the shared azd pilot's `resources.bicep` support is available, the root
+runner supports the same override:
 
 ```bash
 dotnet run --file deploy.cs -- --demo 11 --location eastus2 --search-location westus2
@@ -186,6 +213,8 @@ This historical run does not verify the new project-enabled template.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 Offline tests check account/project identities, project RBAC and endpoint
@@ -198,6 +227,7 @@ Use the following offline harness and safe smoke paths:
 dotnet restore test_demo.cs
 dotnet build test_demo.cs
 dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
 dotnet run --file demo.cs -- --help
 dotnet run --file deploy_lab.cs -- --help
 dotnet run --file cleanup.cs -- --help

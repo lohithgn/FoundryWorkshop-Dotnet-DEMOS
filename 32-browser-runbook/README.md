@@ -151,6 +151,34 @@ successful registration.
 The lab was validated offline only. No Azure deployment, browser allocation or
 paid model request was performed during implementation.
 
+## Deploy with azd
+
+From this folder, install the Azure Developer CLI and .NET 10 SDK, sign in with
+`azd auth login`, and select a subscription with the permissions described above.
+Set the connection name before provisioning: the preprovision hook runs the
+configuration-only preflight and does not create or verify the connection.
+
+```bash
+export BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus
+azd up
+```
+
+In PowerShell, use `$env:BROWSER_AUTOMATION_CONNECTION_NAME = "browser-workspace"`
+instead of `export`. The resource group is
+`rg-foundry-browser-runbook-<environment-name>`. Set
+`AZURE_FUNCTION_LOCATION` with `azd env set` if Function hosting should use
+a different region (it defaults to `eastus` independently of `AZURE_LOCATION`).
+The postprovision hook uses `../tools/azd-hooks.cs` from the azd pilot to write
+`.azure/deployment.json` for the demo; that shared hook must be present.
+
+Provisioning is partial: manually create the Browser Automation project
+connection using the project managed identity as described below, and ensure
+the subscription has remote MCP preview access. Then run `--verify-services`
+before the demo. To remove the provisioned resources, use `azd down` after
+cleaning up any pending runs.
+
 ## Provision and connect
 
 From this folder:
@@ -163,7 +191,7 @@ az login
 az group create --name rg-browser-runbook --location eastus --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create \
   --resource-group rg-browser-runbook \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
 ```
@@ -280,6 +308,9 @@ From the repository root, the runner command is:
 BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace dotnet run --file deploy.cs -- --demo 32 --location eastus
 ```
 
+The shared runner requires the azd pilot's `resources.bicep` support to deploy
+this converted lab.
+
 Before that command mutates providers/groups, the runner automatically invokes
 `dotnet run --file 32-browser-runbook/demo.cs -- --preflight`
 with the same environment. The runner does not create the connection: on a first
@@ -350,6 +381,8 @@ dotnet run --file test_demo.cs
 node --test fixture/test.js
 az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 Tests mock Azure/model/MCP boundaries, check production REST serialization and

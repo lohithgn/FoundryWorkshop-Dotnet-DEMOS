@@ -421,7 +421,8 @@ internal static class VoiceDemo
         var fixture = ReadPcm(fixturePath);
         var text = File.ReadAllText(Path.Combine(Lab, "assets", "turn.txt"));
         var definition = JsonSerializer.SerializeToElement(VoiceDefinition("gpt-realtime"));
-        var infrastructure = File.ReadAllText(Path.Combine(Lab, "infra", "main.bicep"));
+        var infrastructure = File.ReadAllText(Path.Combine(Lab, "infra", "resources.bicep"));
+        var wrapper = File.ReadAllText(Path.Combine(Lab, "infra", "main.bicep"));
         var checks = new (string Name, Func<bool> Run)[]
         {
             ("real PCM fixture", () => fixture.Pcm.Length > SampleRate),
@@ -467,7 +468,10 @@ internal static class VoiceDemo
             ("no customer model deployment or keys", () => !infrastructure.Contains("accounts/deployments", StringComparison.Ordinal)
                 && infrastructure.Contains("disableLocalAuth: true", StringComparison.Ordinal)
                 && infrastructure.Contains("output endpoint", StringComparison.Ordinal)
-                && infrastructure.Contains("output projectEndpoint", StringComparison.Ordinal))
+                && infrastructure.Contains("output projectEndpoint", StringComparison.Ordinal)),
+            ("azd wrapper exposes voice outputs", () => wrapper.Contains("module lab 'resources.bicep'", StringComparison.Ordinal)
+                && wrapper.Contains("output FOUNDRY_PROJECT_ENDPOINT string = lab.outputs.projectEndpoint", StringComparison.Ordinal)
+                && wrapper.Contains("output AZURE_OPENAI_DEPLOYMENT string = lab.outputs.deployment", StringComparison.Ordinal))
         };
         var passed = checks.Count(check => Check(check.Name, check.Run));
         Console.WriteLine($"{passed}/{checks.Length} native managed voice offline checks passed.");

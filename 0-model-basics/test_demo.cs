@@ -147,7 +147,7 @@ static void TestBatchAndInfrastructure()
 
     if (!CanRun("az")) return;
     var lab = LabDirectory();
-    var compiled = Run("az", ["bicep", "build", "--file", "infra/main.bicep", "--stdout"], lab);
+    var compiled = Run("az", ["bicep", "build", "--file", "infra/resources.bicep", "--stdout"], lab);
     using var template = JsonDocument.Parse(compiled.Output);
     var reasoning = template.RootElement.GetProperty("resources").EnumerateArray()
         .Single(resource => resource.GetProperty("type").GetString() == "Microsoft.CognitiveServices/accounts/deployments" &&

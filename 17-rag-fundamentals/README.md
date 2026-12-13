@@ -19,6 +19,33 @@ must offer `gpt-4.1-mini` version `2025-04-14` (GlobalStandard) and
 `text-embedding-3-small` version `1` (Standard), with quota for capacity 10 each.
 Check regional availability/quota before deploying; adjust the Bicep model/SKU if needed.
 
+## Deploy with azd
+
+Install the Azure Developer CLI and authenticate with both Azure CLI and azd. From this
+directory, create an azd environment and set the signed-in user's object ID:
+
+```sh
+az login
+azd auth login
+azd env new rag-fundamentals
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+```
+
+`searchLocation` follows `AZURE_LOCATION` by default. To deploy Search in another
+region, set `AZURE_SEARCH_LOCATION` before provisioning:
+
+```sh
+azd env set AZURE_SEARCH_LOCATION westus2
+azd up
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
+
+The postprovision hook records deployment outputs in `.azure/deployment.json`. The
+subscription-scope template creates the lab resource group and deploys the resources
+within it.
+
 If Search provisioning returns `InsufficientResourcesAvailable`, keep the model
 resource's existing region and retry the same deployment with
 `--parameters principalId="$PRINCIPAL_ID" location=eastus2 searchLocation=westus2`.
@@ -39,7 +66,7 @@ az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignor
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 mkdir -p .azure
 az deployment group create --resource-group "$RG" --name lab17 \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/outputs.json
 export AZURE_OPENAI_ENDPOINT=$(jq -r '.endpoint.value' .azure/outputs.json)

@@ -11,6 +11,28 @@ a real Azure OpenAI request. Each of three runs exports a parent orchestration
 span, a tool span, and a model span through the supported OpenTelemetry SDK and
 Azure Monitor trace exporter. It is not an automatic model-selected tool loop.
 
+## Deploy with azd
+
+Install the Azure Developer CLI and authenticate with Azure. From this directory,
+create an azd environment and set its location and the object ID of the identity
+that will receive the lab's roles:
+
+```bash
+az login
+azd auth login
+azd env new
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+dotnet run --file demo.cs
+```
+
+For a service principal, set `AZURE_PRINCIPAL_ID` to its service principal object
+ID and `AZURE_PRINCIPAL_TYPE` to `ServicePrincipal`. The postprovision hook writes
+the deployment outputs to `.azure/deployment.json`; the demo reads the
+Application Insights connection string from that file when it is not set in the
+environment. `azd down` removes the provisioned resources.
+
 ## Prerequisites / deploy
 
 .NET 10 SDK, Azure CLI with Bicep, `az login`, a subscription with `gpt-4.1-mini` quota in
@@ -24,7 +46,7 @@ az provider register --namespace Microsoft.CognitiveServices --wait
 az provider register --namespace Microsoft.Insights --wait
 az provider register --namespace Microsoft.OperationalInsights --wait
 az group create -n lab18-tracing -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g lab18-tracing -n lab18 -f infra/main.bicep \
+az deployment group create -g lab18-tracing -n lab18 -f infra/resources.bicep \
   -p principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.endpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.deployment.value -o tsv)"
@@ -107,6 +129,7 @@ metadata does not depend on an unrelated or uninitialized global provider.
 ```bash
 dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 ```
 
 Offline tests use an in-memory ActivityListener and mocked model requests: parentage,

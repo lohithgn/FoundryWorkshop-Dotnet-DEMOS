@@ -100,7 +100,8 @@ static async Task<int> MainAsync(string[] arguments)
 
         state["stage"] = "deployment";
         WriteState();
-        var template = Path.Combine(lab, "infra/main.bicep");
+        var resources = Path.Combine(lab, "infra/resources.bicep");
+        var template = File.Exists(resources) ? resources : Path.Combine(lab, "infra/main.bicep");
         using var compiled = JsonDocument.Parse(Run("az", ["bicep", "build", "--file", template, "--stdout"], lab, capture: true));
         Run("az", ["bicep", "lint", "--file", template], lab);
         var providers = compiled.RootElement.GetProperty("resources").EnumerateArray()

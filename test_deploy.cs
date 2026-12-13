@@ -2,6 +2,7 @@
 #:property TargetFramework=net10.0
 #:property DefineConstants=RUNNER_TESTS
 #:include deploy.cs
+#:include tools/AzdOutputs.cs
 
 using System.Text.Json;
 using System.Runtime.CompilerServices;
@@ -96,9 +97,8 @@ Check("all taggable infrastructure resources have security tags", () =>
         "Microsoft.ApiManagement/service/apis/operations/policies",
         "Microsoft.CognitiveServices/accounts/projects/connections",
     };
-    var templates = Directory.GetFiles(root, "*.bicep", SearchOption.AllDirectories)
-        .Where(path => Path.GetFileName(path) == "main.bicep" &&
-                       path.Contains($"{Path.DirectorySeparatorChar}infra{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+    var templates = DeployRunner.Discover(root)
+        .Select(DeployRunner.TemplatePath)
         .OrderBy(path => path, StringComparer.Ordinal)
         .ToList();
     Assert(templates.Count > 0, "No Bicep templates found.");
@@ -150,6 +150,70 @@ Check("manual resource group commands have security tags", () =>
             }
         }
     }
+});
+
+Check("azd output names match the runner's environment mapping", () =>
+{
+    Equal("AZURE_OPENAI_ENDPOINT", AzdOutputs.Variable("endpoint"), "endpoint");
+    foreach (var (output, variable) in DeployRunner.OptionalOutputs)
+    {
+        Equal(variable, AzdOutputs.Variable(output), output);
+    }
+});
+
+Check("azd-converted labs use the standard infra layout", () =>
+{
+    foreach (var demo in DeployRunner.Discover(root)
+                 .Where(demo => File.Exists(Path.Combine(demo.FullName, "infra", "resources.bicep"))))
+    {
+        var infra = Path.Combine(demo.FullName, "infra");
+        Assert(!Directory.Exists(Path.Combine(infra, "azd")), $"{demo.Name} still has infra/azd.");
+        Assert(File.Exists(Path.Combine(infra, "main.parameters.json")), $"{demo.Name} has no infra/main.parameters.json.");
+        var yaml = Path.Combine(demo.FullName, "azure.yaml");
+        Assert(File.Exists(yaml), $"{demo.Name} has no azure.yaml.");
+        var yamlText = File.ReadAllText(yaml);
+        Assert(!Regex.IsMatch(yamlText, @"(?m)^\s+path:[ \t]*(?![ \t])(?!infra[ \t]*\r?$)"), $"{demo.Name} azure.yaml infra.path must be omitted or infra.");
+        Assert(yamlText.Contains("dotnet run --file ../tools/azd-hooks.cs -- postprovision", StringComparison.Ordinal),
+            $"{demo.Name} has no shared postprovision hook.");
+        var wrapper = File.ReadAllText(Path.Combine(infra, "main.bicep"));
+        Assert(wrapper.Contains("targetScope = 'subscription'", StringComparison.Ordinal), $"{demo.Name} wrapper is not subscription scope.");
+        Assert(Regex.IsMatch(wrapper, @"(?m)^module \w+ 'resources\.bicep'"), $"{demo.Name} wrapper does not call resources.bicep.");
+        var groupName = $"name: 'rg-foundry-{Regex.Replace(demo.Name, @"\A\d+-", string.Empty)}-${{environmentName}}'";
+        Assert(wrapper.Contains(groupName, StringComparison.Ordinal), $"{demo.Name} wrapper group name.");
+        foreach (var tag in DeployRunner.SecurityTags.Select(pair => $"{pair.Key}: '{pair.Value}'")
+                     .Append("managedBy: 'foundry-lab-script'").Append($"lab: '{demo.Name}'"))
+        {
+            Assert(wrapper.Contains(tag, StringComparison.Ordinal), $"{demo.Name} wrapper is missing tag {tag}.");
+        }
+        Assert(Regex.IsMatch(wrapper, @"(?m)^output AZURE_RESOURCE_GROUP string = "),
+            $"{demo.Name} wrapper does not output AZURE_RESOURCE_GROUP.");
+        // tools/azd-hooks.cs rebuilds .azure/deployment.json from these lines, so every lab output must use this form.
+        // Shared outputs must use the runner's variable names; lab-specific outputs may use the env var the lab reads.
+        var outputs = Regex.Matches(wrapper, @"(?m)^output (\w+) \w+ = \w+\.outputs\.(\w+)\s*$");
+        Assert(outputs.Count > 0, $"{demo.Name} wrapper exposes no module outputs.");
+        foreach (Match output in outputs)
+        {
+            if (AzdOutputs.Variables.ContainsKey(output.Groups[2].Value))
+            {
+                Equal(AzdOutputs.Variable(output.Groups[2].Value), output.Groups[1].Value, $"{demo.Name} output {output.Groups[2].Value}");
+            }
+            else
+            {
+                Assert(Regex.IsMatch(output.Groups[1].Value, @"\A[A-Z][A-Z0-9_]*\z"),
+                    $"{demo.Name} output {output.Groups[2].Value} must use an UPPER_SNAKE name, got {output.Groups[1].Value}.");
+            }
+        }
+    }
+});
+
+Check("direct deployment uses resources.bicep when an azd wrapper owns main.bicep", () =>
+{
+    using var temporary = new TemporaryDirectory();
+    var demo = CreateLab(temporary.Path, "0-example");
+    Equal(Path.Combine(demo.FullName, "infra", "main.bicep"), DeployRunner.TemplatePath(demo), "classic layout");
+    File.WriteAllText(Path.Combine(demo.FullName, "infra", "resources.bicep"), string.Empty);
+    Equal(Path.Combine(demo.FullName, "infra", "resources.bicep"), DeployRunner.TemplatePath(demo), "azd layout");
+    Equal(1, DeployRunner.Discover(temporary.Path).Count, "azd layout is still discovered");
 });
 
 Check("numeric discovery finds all labs without requirements markers", () =>

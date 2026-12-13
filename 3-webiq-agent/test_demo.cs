@@ -8,7 +8,8 @@ var checks = new (string Name, Action Run)[]
     ("requires completed web search and structured citations", TestGrounding),
     ("no-tool answer rejects hidden search and plain URLs", TestNoTool),
     ("debug output and native agent request contract", TestDiagnostics),
-    ("invalid settings fail before authentication", TestCli)
+    ("invalid settings fail before authentication", TestCli),
+    ("azd and legacy deployment templates", TestDeploymentLayout)
 };
 var failures = new List<string>();
 foreach (var (name, run) in checks)
@@ -78,6 +79,34 @@ static void TestCli()
     var empty = RunApp("--project-endpoint", "https://example", "--prompt", " ");
     True(empty.ExitCode != 0);
     Contains("must not be empty", empty.Output);
+}
+
+static void TestDeploymentLayout()
+{
+    var lab = Path.Combine(Environment.CurrentDirectory, "3-webiq-agent");
+    if (!File.Exists(Path.Combine(lab, "demo.cs"))) lab = Environment.CurrentDirectory;
+    var wrapper = File.ReadAllText(Path.Combine(lab, "infra", "main.bicep"));
+    var resources = File.ReadAllText(Path.Combine(lab, "infra", "resources.bicep"));
+    var deploy = File.ReadAllText(Path.Combine(lab, "deploy_lab.cs"));
+    Contains("targetScope = 'subscription'", wrapper);
+    Contains("module lab 'resources.bicep'", wrapper);
+    Contains("uniqueString(group.id)", wrapper);
+    Contains("output AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint", wrapper);
+    Contains("output AZURE_OPENAI_DEPLOYMENT string = lab.outputs.deployment", wrapper);
+    Contains("output FOUNDRY_PROJECT_ENDPOINT string = lab.outputs.projectEndpoint", wrapper);
+    Contains("targetScope = 'resourceGroup'", resources);
+    Contains("infra/resources.bicep", deploy);
+    True(!deploy.Contains("infra/main.bicep", StringComparison.Ordinal));
+    var parameters = JsonNode.Parse(File.ReadAllText(Path.Combine(lab, "infra", "main.parameters.json")))!["parameters"]!;
+    foreach (var (name, value) in new[]
+    {
+        ("environmentName", "${AZURE_ENV_NAME}"), ("location", "${AZURE_LOCATION}"),
+        ("principalId", "${AZURE_PRINCIPAL_ID}"), ("accountName", "${AZURE_ACCOUNT_NAME=}"),
+        ("projectName", "${AZURE_PROJECT_NAME=webiq-demo}"), ("deploymentName", "${AZURE_DEPLOYMENT_NAME=gpt-5-mini}"),
+        ("modelName", "${AZURE_MODEL_NAME=gpt-5-mini}"), ("modelVersion", "${AZURE_MODEL_VERSION=2025-08-07}"),
+        ("capacity", "${AZURE_CAPACITY=10}")
+    })
+        Equal(value, parameters[name]!["value"]!.ToString());
 }
 
 static JsonObject Response(bool search, bool citation, string status = "completed", string text = "Foundry routes prompts to models.", string searchStatus = "completed")

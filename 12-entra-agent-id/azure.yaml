@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/azure-dev/v1.0/azure.yaml.json
+name: foundry-entra-agent-id
+infra:
+  provider: bicep
+hooks:
+  preprovision:
+    posix:
+      shell: sh
+      run: |
+        if [ -z "$(printf '%s' "${ENTRA_AGENT_IDENTITY_ID:-}" | tr -d '[:space:]')" ]; then
+          echo "Run setup_identity.ps1 and set ENTRA_AGENT_IDENTITY_ID to the child agent ID before provisioning." >&2
+          exit 1
+        fi
+    windows:
+      shell: pwsh
+      run: |
+        if ([string]::IsNullOrWhiteSpace($env:ENTRA_AGENT_IDENTITY_ID)) {
+          throw "Run setup_identity.ps1 and set ENTRA_AGENT_IDENTITY_ID to the child agent ID before provisioning."
+        }
+  postprovision:
+    posix:
+      shell: sh
+      run: dotnet run --file ../tools/azd-hooks.cs -- postprovision
+    windows:
+      shell: pwsh
+      run: dotnet run --file ../tools/azd-hooks.cs -- postprovision; exit $LASTEXITCODE

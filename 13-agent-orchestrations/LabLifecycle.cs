@@ -82,7 +82,7 @@ public static class LabLifecycle
         var options = ParseDeployArguments(args);
         var lab = Path.GetFullPath(labDirectory);
         var labName = Path.GetFileName(lab);
-        foreach (var required in new[] { "infra/main.bicep", "test_demo.cs", "demo.cs" })
+        foreach (var required in new[] { "infra/resources.bicep", "test_demo.cs", "demo.cs" })
             if (!File.Exists(Path.Combine(lab, required)))
                 throw new CommandLineException($"Missing lab input: {required}");
 
@@ -232,7 +232,7 @@ public static class LabLifecycle
             await File.WriteAllTextAsync(testLog, testOutput);
             Console.Write(testOutput);
 
-            var template = Path.Combine(lab, "infra", "main.bicep");
+            var template = Path.Combine(lab, "infra", "resources.bicep");
             using var compiled = JsonDocument.Parse(azure.Run("bicep", "build", "--file", template, "--stdout"));
             azure.Run("bicep", "lint", "--file", template);
             var providers = compiled.RootElement.GetProperty("resources").EnumerateArray()

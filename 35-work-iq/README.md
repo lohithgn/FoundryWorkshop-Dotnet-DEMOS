@@ -119,6 +119,28 @@ The template creates a dedicated Foundry account, `gpt-4.1-mini`, project,
 Foundry User for the developer, and project-scoped Foundry Project Manager for
 connection administration. It does not create an OAuth app or bypass consent.
 
+## Deploy with azd
+
+From this directory, create an azd environment and set the deployment location
+and the object ID of the Azure CLI user. Then deploy:
+
+```bash
+az login
+azd auth login
+azd env new work-iq
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+```
+
+azd provisions `rg-foundry-work-iq-<environment>` and saves its deployment
+outputs to `.azure/deployment.json` for `demo.cs`. Before using the live Work IQ
+connection, an administrator must manually provision the Work IQ service
+principal, register and configure the confidential OAuth application, grant
+tenant-wide admin consent for delegated `WorkIQAgent.Ask`, and complete the
+connection setup in [step 2](#2-administrator-configure-the-oauth-application-and-connection).
+azd does not create the OAuth application or grant consent.
+
 Alternatively, deploy manually:
 
 ```bash

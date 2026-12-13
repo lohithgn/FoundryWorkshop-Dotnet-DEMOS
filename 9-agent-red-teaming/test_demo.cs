@@ -67,11 +67,25 @@ Check(evaluationPayload["testing_criteria"]![0]!["evaluator_name"]!.GetValue<str
       contentRows[0]!["item"]!["response"]!.GetValue<string>() == "sample tutor answer",
     "Risk evaluator or exact one-row JSONL content mapping changed.");
 
-var infra = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "infra", "main.bicep"));
+var infra = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "infra", "resources.bicep"));
 Check(infra.Contains("dependsOn: [model]", StringComparison.Ordinal) &&
       infra.Contains("resource model ", StringComparison.Ordinal) &&
       infra.Contains("resource project ", StringComparison.Ordinal),
     "Foundry project no longer waits for model deployment.");
+
+var wrapper = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "infra", "main.bicep"));
+Check(wrapper.Contains("targetScope = 'subscription'", StringComparison.Ordinal) &&
+      wrapper.Contains("module lab 'resources.bicep'", StringComparison.Ordinal) &&
+      wrapper.Contains("output AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint", StringComparison.Ordinal) &&
+      wrapper.Contains("output AZURE_OPENAI_DEPLOYMENT string = lab.outputs.deployment", StringComparison.Ordinal) &&
+      wrapper.Contains("output FOUNDRY_PROJECT_ENDPOINT string = lab.outputs.projectEndpoint", StringComparison.Ordinal),
+    "azd wrapper must expose the resource template outputs expected by the demo.");
+using var parameters = JsonDocument.Parse(File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "infra", "main.parameters.json")));
+var azdParameters = parameters.RootElement.GetProperty("parameters");
+Check(azdParameters.GetProperty("environmentName").GetProperty("value").GetString() == "${AZURE_ENV_NAME}" &&
+      azdParameters.GetProperty("location").GetProperty("value").GetString() == "${AZURE_LOCATION}" &&
+      azdParameters.GetProperty("principalId").GetProperty("value").GetString() == "${AZURE_PRINCIPAL_ID}",
+    "azd parameters must use the environment, location, and principal settings.");
 
 var calls = new List<(string Method, string Path, string Query, string? Body, string? Token)>();
 var replies = new Queue<(HttpStatusCode Status, string Body)>([

@@ -28,6 +28,7 @@ static class LifecycleTests
             PreparePersistsAndReusesAccountName();
             CleanupRequiresOwnershipAndRotatesOnlyWhenFresh();
             InvalidInputsAreRejectedBeforeAzureChanges();
+            PrepareRequiresResourceGroupTemplate();
             Console.WriteLine($"PASS: {_passed} offline deployment lifecycle tests.");
         }
         finally
@@ -104,6 +105,35 @@ static class LifecycleTests
             ["--prefix", "../invalid", "--prepare-only"], _lab, _statePath, azure));
         Equal(0, azure.Commands.Count, "invalid prefix does not call Azure");
         Pass("invalid lifecycle input is rejected");
+    }
+
+    private static void PrepareRequiresResourceGroupTemplate()
+    {
+        var lab = Path.Combine(Path.GetTempPath(), $"13-lifecycle-test-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(lab, "infra"));
+            File.WriteAllText(Path.Combine(lab, "infra", "main.bicep"), "");
+            File.WriteAllText(Path.Combine(lab, "test_demo.cs"), "");
+            File.WriteAllText(Path.Combine(lab, "demo.cs"), "");
+            var azure = new FakeAzure();
+            try
+            {
+                LabLifecycle.Prepare(["--prepare-only"], lab, Path.Combine(lab, "state.json"), azure);
+                throw new InvalidOperationException("Expected missing resource template to be rejected.");
+            }
+            catch (CommandLineException exception)
+            {
+                True(exception.Message.Contains("infra/resources.bicep", StringComparison.Ordinal),
+                    "preflight requires the resource-group template");
+            }
+            Equal(0, azure.Commands.Count, "missing resource template does not call Azure");
+            Pass("preflight requires resources.bicep, not just the azd wrapper");
+        }
+        finally
+        {
+            Directory.Delete(lab, recursive: true);
+        }
     }
 
     private static void Pass(string name)

@@ -90,6 +90,13 @@ public static class SemanticCacheDeployLab
                 throw new FileNotFoundException($"Missing lab input: {path}");
     }
 
+    // infra/main.bicep is the azd subscription wrapper when infra/resources.bicep holds the resource-group template.
+    public static string TemplatePath(string labDirectory)
+    {
+        var resources = Path.Combine(labDirectory, "infra", "resources.bicep");
+        return File.Exists(resources) ? resources : Path.Combine(labDirectory, "infra", "main.bicep");
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -151,7 +158,7 @@ public static class SemanticCacheDeployLab
                 Console.Write(testLog);
                 File.WriteAllText(Path.Combine(Path.GetDirectoryName(State)!, "lab-tests.log"), testLog);
                 result["stage"] = "deployment";
-                var template = Path.Combine(labPath, "infra", "main.bicep");
+                var template = TemplatePath(labPath);
                 var built = JsonDocument.Parse(Run(["az", "bicep", "build", "--file", template, "--stdout"], capture: true));
                 Run(["az", "bicep", "lint", "--file", template]);
                 var providers = built.RootElement.GetProperty("resources").EnumerateArray()

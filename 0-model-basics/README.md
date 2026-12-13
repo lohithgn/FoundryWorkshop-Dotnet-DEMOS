@@ -115,6 +115,29 @@ dotnet build demo.cs --no-restore
 dotnet run --file demo.cs -- --section concepts
 ```
 
+## Deploy with azd
+
+The Azure Developer CLI provisions this lab in an environment-specific resource
+group and makes the deployment outputs available as azd environment values.
+Cloud deployment requires Azure CLI and azd authentication, resource-creation
+and role-assignment permissions, and the model availability and quota described
+above. In this directory:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+```
+
+The outputs include `AZURE_OPENAI_ENDPOINT`,
+`AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_REASONING_DEPLOYMENT` and
+`AZURE_OPENAI_BATCH_DEPLOYMENT`. Use these values when running the cloud
+sections. To remove the provisioned resources, run `azd down`.
+
 Cloud deployment and environment setup, also from this directory:
 
 ```bash
