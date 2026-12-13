@@ -88,7 +88,7 @@ static void TestDeploymentLayout()
     var parameters = JsonNode.Parse(File.ReadAllText(Path.Combine(lab, "infra", "main.parameters.json")))!["parameters"]!;
 
     Contains("targetScope = 'subscription'", wrapper);
-    Contains("name: 'rg-foundry-1-model-router-${environmentName}'", wrapper);
+    Contains("name: 'rg-foundry-model-router-${environmentName}'", wrapper);
     Contains("module lab 'resources.bicep'", wrapper);
     Contains("empty(accountName) ? 'foundry-router-${uniqueString(group.id)}' : accountName", wrapper);
     Contains("output AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint", wrapper);

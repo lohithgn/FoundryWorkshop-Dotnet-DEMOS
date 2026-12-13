@@ -9,7 +9,7 @@ param modelVersion string = '2025-11-18'
 param capacity int = 10
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-1-model-router-${environmentName}'
+  name: 'rg-foundry-model-router-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
