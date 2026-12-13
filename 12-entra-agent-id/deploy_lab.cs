@@ -118,7 +118,7 @@ public static class EntraAgentDeployLab
 
     public static void ValidateInputs(string directory)
     {
-        foreach (var path in new[] { "infra/main.bicep", "test_demo.cs", "demo.cs" })
+        foreach (var path in new[] { "infra/resources.bicep", "test_demo.cs", "demo.cs" })
             if (!File.Exists(Path.Combine(directory, path)))
                 throw new FileNotFoundException($"Missing lab input: {path}");
     }
@@ -217,7 +217,7 @@ public static class EntraAgentDeployLab
                 if (testProcess.ExitCode != 0)
                     throw new InvalidOperationException($"Offline .NET tests failed ({testProcess.ExitCode}).");
                 result["stage"] = "deployment";
-                var template = Path.Combine(directory, "infra", "main.bicep");
+                var template = Path.Combine(directory, "infra", "resources.bicep");
                 using var compiled = JsonDocument.Parse(Run(["az", "bicep", "build", "--file", template, "--stdout"], capture: true));
                 Run(["az", "bicep", "lint", "--file", template]);
                 var providers = compiled.RootElement.GetProperty("resources").EnumerateArray()

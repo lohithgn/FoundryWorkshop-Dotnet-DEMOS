@@ -80,7 +80,7 @@ az provider register --namespace Microsoft.CognitiveServices --wait
 $group = "rg-foundry-entra-agent-id-demo"
 $presenter = az ad signed-in-user show --query id -o tsv
 az group create --name $group --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g $group -n demo --template-file infra/main.bicep `
+az deployment group create -g $group -n demo --template-file infra/resources.bicep `
   --parameters "principalId=$presenter" "agentIdentityId=$env:ENTRA_AGENT_ID" location=eastus2
 $env:AZURE_OPENAI_ENDPOINT = az deployment group show -g $group -n demo `
   --query properties.outputs.endpoint.value -o tsv
@@ -92,6 +92,33 @@ Bicep creates a keyless Foundry account, `gpt-4.1-mini` deployment (`2025-04-14`
 Global Standard), account-scoped inference RBAC for the **child agent**, and Reader
 for the presenter. Tenant objects aren't ARM resources, so their separate setup
 is intentional; Bicep doesn't pretend to create them.
+
+## Deploy with azd
+
+This is a partial azd deployment: first complete the manual `setup_identity.ps1`
+step above in PowerShell, and remain in that session for the demo credentials.
+Install the Azure Developer CLI, sign in with `azd auth login`, and select an
+Azure subscription and location when prompted. From this lab folder:
+
+```powershell
+azd env new <environment-name>
+azd env set ENTRA_AGENT_IDENTITY_ID $env:ENTRA_AGENT_ID
+azd up
+$env:AZURE_OPENAI_ENDPOINT = azd env get-value AZURE_OPENAI_ENDPOINT
+$env:AZURE_OPENAI_DEPLOYMENT = azd env get-value AZURE_OPENAI_DEPLOYMENT
+dotnet run --file demo.cs --
+```
+
+The preprovision hook requires the child identity ID. The remaining
+`ENTRA_*` variables, including the blueprint secret, are inherited from the
+PowerShell session and must not be stored in the azd environment. The template
+creates `rg-foundry-12-entra-agent-id-<environment-name>` and exports the
+endpoint, deployment, and agent ID for the demo. Azure resources and inference
+are billable.
+
+Use `azd down` to remove the azd resource group. This does not remove tenant
+identities; follow the manual tenant cleanup steps below. `cleanup.cs` uses the
+separate `deploy_lab.cs` deployment record, not the azd deployment.
 
 ## 3. Run and present
 
@@ -136,6 +163,8 @@ Bicep validation:
 ```powershell
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 The .NET tests cover the two-stage token flow, credential errors, request
