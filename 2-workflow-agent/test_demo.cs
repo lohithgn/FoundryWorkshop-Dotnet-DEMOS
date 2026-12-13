@@ -10,7 +10,8 @@ var checks = new (string Name, Func<Task> Run)[]
     ("native sequential workflow preserves stage order and outputs", TestWorkflow),
     ("empty agent output and service errors fail", TestFailures),
     ("configuration fails before Azure authentication", TestCli),
-    ("infrastructure keeps project dependent on model deployment", TestInfrastructure)
+    ("infrastructure keeps project dependent on model deployment", TestInfrastructure),
+    ("azd wrapper exposes demo outputs", TestAzdInfrastructure)
 };
 var failures = new List<string>();
 foreach (var (name, run) in checks)
@@ -72,12 +73,29 @@ static Task TestInfrastructure()
     if (!CanRun("az")) return Task.CompletedTask;
     var lab = Path.Combine(Environment.CurrentDirectory, "2-workflow-agent");
     if (!File.Exists(Path.Combine(lab, "infra/main.bicep"))) lab = Environment.CurrentDirectory;
-    var result = Run("az", ["bicep", "build", "--file", "infra/main.bicep", "--stdout"], lab);
+    var template = File.Exists(Path.Combine(lab, "infra/resources.bicep")) ? "infra/resources.bicep" : "infra/main.bicep";
+    var result = Run("az", ["bicep", "build", "--file", template, "--stdout"], lab);
     Equal(0, result.ExitCode);
     using var document = JsonDocument.Parse(result.Output);
     var resources = document.RootElement.GetProperty("resources").EnumerateArray().ToArray();
     var project = resources.Single(item => item.GetProperty("type").GetString() == "Microsoft.CognitiveServices/accounts/projects");
     True(project.GetProperty("dependsOn").EnumerateArray().Any(item => item.GetString()!.Contains("Microsoft.CognitiveServices/accounts/deployments", StringComparison.Ordinal)));
+    return Task.CompletedTask;
+}
+
+static Task TestAzdInfrastructure()
+{
+    if (!CanRun("az")) return Task.CompletedTask;
+    var lab = Path.Combine(Environment.CurrentDirectory, "2-workflow-agent");
+    if (!File.Exists(Path.Combine(lab, "infra/main.bicep"))) lab = Environment.CurrentDirectory;
+    var result = Run("az", ["bicep", "build", "--file", "infra/main.bicep", "--stdout"], lab);
+    Equal(0, result.ExitCode);
+    using var document = JsonDocument.Parse(result.Output);
+    Contains("subscriptionDeploymentTemplate", document.RootElement.GetProperty("$schema").GetString()!);
+    var outputs = document.RootElement.GetProperty("outputs");
+    foreach (var name in new[] { "AZURE_RESOURCE_GROUP", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_DEPLOYMENT", "FOUNDRY_PROJECT_ENDPOINT" })
+        Equal("string", outputs.GetProperty(name).GetProperty("type").GetString());
+    Equal(4, outputs.EnumerateObject().Count());
     return Task.CompletedTask;
 }
 
