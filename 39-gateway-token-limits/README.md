@@ -40,6 +40,30 @@ From the repository root: `dotnet run --file deploy.cs -- --demo 39`.
 From the lab folder, the standalone alternative is
 `dotnet run --file deploy_lab.cs -- --prefix rg-foundry`.
 
+## Deploy with azd
+
+Install the Azure Developer CLI, Azure CLI with Bicep, and .NET 10 SDK
+(10.0.300+). Sign in to Azure CLI as the workshop presenter and to azd, then
+from this lab directory:
+
+```bash
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd up
+dotnet run --file demo.cs
+```
+
+APIM Developer provisioning takes 30–60 minutes and incurs charges while
+deployed. Set `AZURE_PUBLISHER_EMAIL` in the azd environment to override the
+default publisher email. The postprovision hook writes `.azure/deployment.json`
+from the azd environment for the demo. This requires the shared
+`tools/azd-hooks.cs` to support lab 39 and its gateway and project outputs;
+that shared pilot support must be merged before using this path.
+When finished, run `azd down` to remove the azd-managed resource group.
+
+## Standalone deployment
+
 For manual ARM deployment only, group creation must include:
 
 ```bash
@@ -107,6 +131,7 @@ dotnet build deploy_lab.cs --no-restore
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
+dotnet run --file test_azd.cs
 dotnet run --file demo.cs -- --help
 dotnet run --file deploy_lab.cs -- --help
 ```
