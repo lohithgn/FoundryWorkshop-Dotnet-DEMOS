@@ -6,7 +6,7 @@ param principalId string
 param publisherEmail string = 'workshop@example.com'
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-39-gateway-token-limits-${environmentName}'
+  name: 'rg-foundry-gateway-token-limits-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'

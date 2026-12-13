@@ -22,7 +22,7 @@ void Check(bool condition, string message)
 Check(root.GetProperty("$schema").GetString()!.Contains("subscriptionDeploymentTemplate"), "Expected a subscription-scope template.");
 var resources = root.GetProperty("resources").EnumerateArray().ToArray();
 var group = resources.Single(item => item.GetProperty("type").GetString() == "Microsoft.Resources/resourceGroups");
-Check(group.GetProperty("name").GetString()!.Contains("rg-foundry-39-gateway-token-limits-{0}"), "Unexpected resource group name.");
+Check(group.GetProperty("name").GetString()!.Contains("rg-foundry-gateway-token-limits-{0}"), "Unexpected resource group name.");
 var tags = group.GetProperty("tags");
 foreach (var (name, value) in new Dictionary<string, string>
 {
