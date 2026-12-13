@@ -72,6 +72,28 @@ az login
 dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 33
 ```
 
+The shared runner requires the azd migration's `resources.bicep` support before
+it can deploy this lab.
+
+### Deploy with azd
+
+From this folder, with the Azure Developer CLI, .NET 10 SDK and Azure CLI installed:
+
+```bash
+azd auth login
+az login
+azd env new <environment-name>
+azd up
+export FOUNDRY_PROJECT_ENDPOINT="$(azd env get-value FOUNDRY_PROJECT_ENDPOINT)"
+export AZURE_OPENAI_DEPLOYMENT="$(azd env get-value AZURE_OPENAI_DEPLOYMENT)"
+dotnet run --file demo.cs
+```
+
+Select a subscription and location when prompted. The post-provision hook
+writes `.azure/deployment.json` for the shared runner and requires the shared
+`tools/azd-hooks.cs` from the azd migration. To remove the deployed resources,
+run `azd down` from this folder.
+
 Standalone, from this folder:
 
 ```bash
@@ -80,7 +102,7 @@ RESOURCE_GROUP=rg-foundry-skill-release-governance-demo
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep --parameters principalId="$PRINCIPAL_ID"
+  --template-file infra/resources.bicep --parameters principalId="$PRINCIPAL_ID"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.deployment.value -o tsv)
 dotnet run --file test_demo.cs
@@ -99,6 +121,8 @@ There is no local fallback if the service cannot store or download versions.
 dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 Tests mock cloud boundaries and check the production REST requests, promotion
