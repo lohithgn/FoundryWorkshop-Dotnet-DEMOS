@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 var lab = Environment.CurrentDirectory;
-if (!File.Exists(Path.Combine(lab, "infra", "main.bicep")))
+if (!File.Exists(Path.Combine(lab, "infra", "resources.bicep")))
     throw new DirectoryNotFoundException("Run this file from 45-governed-iq.");
 if (args.Contains("--help") || args.Contains("-h"))
 {
@@ -62,7 +62,7 @@ if (!infraOnly)
 {
     await Run("dotnet", ["run", "--file", "test_demo.cs"], lab);
 }
-var template = Path.Combine(lab, "infra", "main.bicep");
+var template = Path.Combine(lab, "infra", "resources.bicep");
 var compiled = JsonNode.Parse(await AzCli.Run("bicep", "build", "--file", template, "--stdout"))!.AsObject();
 var providers = new SortedSet<string>(StringComparer.Ordinal);
 foreach (var resource in compiled["resources"]?.AsArray() ?? new JsonArray())
