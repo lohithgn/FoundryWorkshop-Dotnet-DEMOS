@@ -25,6 +25,44 @@ Storage account (Entra ID; anonymous access and shared keys disabled)
                New Foundry -> Build -> Agents -> playground
 ```
 
+## Deploy with azd
+
+From this lab folder, use .NET 10, Azure CLI with Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+azd uses the standard layout: `infra/main.bicep` is a subscription-scope
+wrapper that creates the resource group and calls the unchanged
+`infra/resources.bicep`. Its postprovision hook writes `.azure/deployment.json`
+in the shape expected by the demo. `azd up` provisions the infrastructure;
+set `azd env set RUN_LIVE_DEMO true` before provisioning to also run the demo
+once automatically. Otherwise, load the azd environment and run `demo.cs`
+yourself as shown above. The `AZURE_SEARCH_LOCATION` override defaults to
+`westus2`; `AZURE_DEPLOYMENT_NAME` defaults to `gpt-4.1-mini`, and
+`AZURE_EMBEDDING_DEPLOYMENT_NAME` defaults to `text-embedding-3-small`.
+Foundry and Storage use East US 2 by default; Search uses West US 2 by default.
+Register `Microsoft.CognitiveServices`, `Microsoft.Search`, and
+`Microsoft.Storage` if they are not already registered. Use a separate
+environment name if the classic flow already owns
+`rg-foundry-FoundryIQwithKB-demo`; don't mix lifecycle tools on one group.
+`azd down --purge` deletes this environment's resources.
+
 ## Synthetic scenario
 
 [data/support-cases](./data/support-cases) contains four fictional computer cases:
@@ -114,7 +152,7 @@ az provider register --namespace Microsoft.Search --wait
 az provider register --namespace Microsoft.Storage --wait
 RG="rg-foundry-FoundryIQwithKB-demo"
 az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n lab27 --template-file infra/main.bicep \
+az deployment group create -g "$RG" -n lab27 --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
 mkdir -p .azure
 az deployment group show -g "$RG" -n lab27 \
@@ -219,8 +257,8 @@ for a separate permission-aware exercise.
 ## Validation, troubleshooting, cleanup
 
 ```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet restore demo.cs
 dotnet build demo.cs --no-restore
 dotnet restore test_demo.cs
