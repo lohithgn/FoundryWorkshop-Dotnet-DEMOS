@@ -7,6 +7,45 @@ It calls the same native Foundry REST contract directly with `HttpClient`; no
 Python process, project/solution file, local memory substitute, or cross-lab include
 is involved.
 
+## Deploy with azd
+
+From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+Before `azd up`, manually prepare two different real Entra user CLI sessions in
+the same tenant as described under [Prerequisites and authentication-only
+preflight](#prerequisites-and-authentication-only-preflight), and keep
+`AZURE_TENANT_ID` and `SECOND_AZURE_CONFIG_DIR` exported in the shell running
+azd. The preprovision hook runs the offline lab tests, then
+`demo.cs --preflight`; this authenticates both users through Graph before provisioning.
+azd uses the standard layout: `infra/main.bicep` is a subscription-scope wrapper
+that creates the resource group and calls the unchanged resource-group template
+`infra/resources.bicep`. `azd up` provisions only; to run the live demo once
+after provisioning, set `azd env set RUN_LIVE_DEMO true`. String parameters can
+be overridden with `AZURE_PROJECT_NAME` (`native-agent-memory`),
+`AZURE_DEPLOYMENT_NAME` (`gpt-4.1-mini`), and
+`AZURE_EMBEDDING_DEPLOYMENT_NAME` (`text-embedding-3-small`). Use a separate
+environment name if the classic flow already owns
+`rg-foundry-native-agent-memory-demo`; do not mix lifecycle tools for one
+group. `azd down --purge` deletes this environment's resources.
+
 > **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
 > Azure validation is claimed.
 
@@ -194,7 +233,7 @@ LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --name lab31 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.deployment.value -o tsv)
@@ -237,8 +276,8 @@ above; memory operation kinds are `create`/`update`/`delete`.
 
 ```bash
 dotnet run --file test_demo.cs
-az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 Tests are offline: production native-memory REST calls run through an in-memory
