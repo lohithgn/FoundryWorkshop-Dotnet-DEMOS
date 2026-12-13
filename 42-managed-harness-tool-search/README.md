@@ -1,8 +1,7 @@
 # 42 — Managed Copilot harness and native tool search
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
+> Python-era evidence below is historical and does not validate the .NET port;
+> no .NET live Azure validation is claimed.
 
 This lab uses **real Foundry features**, not a local agent loop:
 
@@ -31,13 +30,9 @@ dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
 ```
 
-To deploy, test and run the lab through the shared runner, from the repository root:
+## Deploy
 
-```bash
-dotnet run --file deploy.cs -- --demo 42 --location swedencentral
-```
-
-## Deploy with azd
+### azd (primary)
 
 From this lab directory, initialize an azd environment and deploy:
 
@@ -45,8 +40,9 @@ From this lab directory, initialize an azd environment and deploy:
 azd auth login
 azd env new <environment-name>
 azd env set AZURE_LOCATION swedencentral
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-dotnet run --file demo.cs
+azd env get-values
 ```
 
 The postprovision hook saves the deployment outputs to `.azure/deployment.json`
@@ -54,10 +50,11 @@ and runs `--preflight` before the demo. Optional azd settings are
 `AZURE_ACCOUNT_NAME`, `AZURE_PROJECT_NAME`, `AZURE_DEPLOYMENT_NAME`, and
 `AZURE_CAPACITY`. When no account name is set, the resource group ID determines
 the same default name as the resource template.
+The resource group is `rg-foundry-managed-harness-tool-search-<environment-name>`.
 
-To remove the azd environment's resources, run `azd down` from this directory.
+From the repository root, run `dotnet run --file deploy.cs -- --demo 42 --location swedencentral`.
 
-## Manual deployment
+### Manual az (fallback)
 
 To deploy manually instead, from this lab directory:
 
@@ -94,7 +91,7 @@ these environment mappings (clear stale overrides when changing projects):
 | `deployment` | `AZURE_OPENAI_DEPLOYMENT` |
 | `projectResourceId` | `FOUNDRY_PROJECT_RESOURCE_ID` |
 
-Required ARM parameters: `location`, `principalId` (User). Optional: `accountName`, `projectName`, `deploymentName`, `capacity` (1–10; default 10). Default model: reasoning/tool-calling `gpt-5.4-mini`, version `2026-03-17`, GlobalStandard. Azure CLI Entra authentication only; no saved tokens or secrets.
+Required ARM parameters: `location`, `principalId` (User). Optional: `accountName`, `projectName`, `deploymentName`, `capacity` (1–10; default 10); pass these in `--parameters` to override the manual deployment defaults. Default model: reasoning/tool-calling `gpt-5.4-mini`, version `2026-03-17`, GlobalStandard. Azure CLI Entra authentication only; no saved tokens or secrets.
 
 The caller also needs permission to create/delete role assignments at `projectResourceId` for the temporary agent identity (for example Owner or Role Based Access Control Administrator). Project/model access preflight alone does not prove this IAM permission.
 
@@ -110,20 +107,30 @@ The historical Python implementation passed native Toolbox search/call and manag
 
 One Toolbox search, one docs call, one agent conversation, one response; no resubmission loop. Toolbox workflow deadline: 180 seconds total (150 seconds for requests, up to 30 seconds for cleanup); harness response timeout: 180 seconds. Harness restrictions disallow output-token-limit overrides. Files under ignored `.azure/` contain deployment outputs, ARM and live transcripts, read-back definitions, discovered schemas, and results, never authentication tokens.
 
-## Cost and cleanup
+## Cost
 
 The managed harness and model requests can incur service/usage charges;
 preview access is not a free-usage guarantee. Public networking and GlobalStandard
 processing outside the account region are workshop simplifications.
 Normal execution attempts temporary-object/role cleanup, but interrupted or
-failed cleanup can leave assets. Inspect the printed/report IDs, then delete only
-the dedicated lab group after confirming the subscription and actual group name:
-
-```bash
-az group delete --name rg-foundry-managed-harness-tool-search-demo --yes --no-wait
-```
+failed cleanup can leave assets. Inspect the printed/report IDs.
 
 Local ignored evidence remains after group deletion.
+
+## Local validation
+
+```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+dotnet run --file test_demo.cs
+dotnet run --file test_azd.cs
+```
+
+## Cleanup
+
+After confirming the subscription and group name, run `azd down --purge` for
+the azd environment, or delete the dedicated manual resource group with
+`az group delete --name rg-foundry-managed-harness-tool-search-demo --yes`.
 
 ## Official facts verified
 

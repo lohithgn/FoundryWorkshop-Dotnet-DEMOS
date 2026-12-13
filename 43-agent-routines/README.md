@@ -1,8 +1,7 @@
 # 43 — Native one-time agent routines
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
+> Python-era evidence below is historical and does not validate the .NET port;
+> no .NET live Azure validation is claimed.
 
 > **Current strict live status: BLOCKED.** The final root replay failed native
 > agentic-token issuance despite explicit creator dispatch identity and ready,
@@ -28,13 +27,9 @@ Requires the .NET 10 SDK, Azure CLI/Bicep, a signed-in Entra user with resource
 creation/role-assignment rights, the model quota below, and native routine preview
 availability. Preview/API access is separate from successful ARM deployment.
 
-To deploy, test and run the lab through the shared runner, from the repository root:
+## Deploy
 
-```bash
-dotnet run --file deploy.cs -- --demo 43 --location eastus2
-```
-
-## Deploy with azd
+### azd (primary)
 
 Requires the .NET 10 SDK, Azure Developer CLI, Azure CLI, and a signed-in user
 with resource creation and role-assignment permissions. From this directory,
@@ -47,13 +42,16 @@ azd env new agent-routines
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-dotnet run --file demo.cs -- --preflight
-dotnet run --file demo.cs
+azd env get-values
 ```
 
 The subscription-scope template creates `rg-foundry-agent-routines-<env>` and
 the `postprovision` hook saves deployment outputs to `.azure/deployment.json`
-for the demo. `azd down` removes the provisioned resources.
+for the demo.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 43`.
+
+### Manual az (fallback)
 
 To deploy manually instead, from this lab directory:
 
@@ -135,16 +133,21 @@ Timer-delivered model requests and applicable routine/service operations can be
 billable; failed attempts are not a free-usage guarantee. Public networking and
 GlobalStandard processing outside the account region are workshop defaults.
 If the process is interrupted, inspect native routine state and disable/delete
-this run's trigger before leaving it unattended. Delete the dedicated lab group
-after confirming the subscription/name:
-
-```bash
-az group delete --name rg-foundry-agent-routines-demo --yes --no-wait
-```
+this run's trigger before leaving it unattended.
 
 Resource-group deletion does not change tenant Conditional Access, consent or
 blueprint policy. Any retained Entra identity artifacts require authorized
 administrator review, not broad directory deletion.
+
+## Local validation
+
+```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+dotnet run --file test_demo.cs
+```
+
+## References
 
 Official documentation verified:
 
@@ -152,3 +155,9 @@ Official documentation verified:
 - [Current Python SDK](https://learn.microsoft.com/en-us/python/api/azure-ai-projects/azure.ai.projects): installed `azure-ai-projects==2.9.0` `beta.routines` signatures verified at runtime.
 - [Prompt-agent region availability](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/limits-quotas-regions).
 - [Native Responses retrieval with Entra authentication](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses).
+
+## Cleanup
+
+After confirming the subscription and group name, run `azd down --purge` for
+the azd environment, or delete the dedicated manual resource group with
+`az group delete --name rg-foundry-agent-routines-demo --yes`.

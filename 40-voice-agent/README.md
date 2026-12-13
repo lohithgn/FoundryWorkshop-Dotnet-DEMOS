@@ -60,16 +60,8 @@ entitlement:
 dotnet run --file demo.cs -- --preflight --location eastus2
 ```
 
-The shared root runner deploys and runs the C# voice demo. To deploy, return to
-the repository root, then re-enter the lab directory to replay the C# demo
-against the saved `.azure/deployment.json` outputs:
-
-```bash
-cd ..
-dotnet run --file deploy.cs -- --demo 40 --location eastus2
-cd 40-voice-agent
-dotnet run --file demo.cs
-```
+After deployment, replay the C# demo from this directory with
+`dotnet run --file demo.cs` against the saved `.azure/deployment.json` outputs.
 
 The C# app uses the Foundry project REST API `v1` with
 `Foundry-Features: VoiceAgents=V1Preview`, a real WebSocket audio exchange, and
@@ -85,7 +77,9 @@ dotnet run --file generate_audio.cs
 No live deployment or voice workload was run as part of this conversion.
 Offline fixtures do not establish preview access or live service evidence.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 From `40-voice-agent`, with Azure Developer CLI, .NET 10 SDK and Azure CLI installed:
 
@@ -93,8 +87,9 @@ From `40-voice-agent`, with Azure Developer CLI, .NET 10 SDK and Azure CLI insta
 azd auth login
 azd env new <environment-name>
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-dotnet run --file demo.cs
+azd env get-values
 ```
 
 The preprovision hook checks the selected region and managed model before any
@@ -102,16 +97,12 @@ resources are created. Preview access still requires native agent creation to
 verify. The postprovision hook writes `.azure/deployment.json` for replay.
 Set `AZURE_MANAGED_MODEL`, `AZURE_PROJECT_NAME`, or `AZURE_ACCOUNT_NAME` with
 `azd env set` to override the defaults; without an account name the template
-generates the same resource-group-based name as the standalone template.
-Use `azd down` to remove the environment's resources.
+generates the same resource-group-based name as the standalone template. The
+resource group is `rg-foundry-voice-agent-<environment-name>`.
 
-## Root runner and manual deployment
+From the repository root, run `dotnet run --file deploy.cs -- --demo 40`.
 
-From the repository root, the deployment command is:
-
-```bash
-dotnet run --file deploy.cs -- --demo 40 --location eastus2
-```
+### Manual az (fallback)
 
 The root runner runs offline tests, deploys and calls `demo.cs` without
 microphone interaction. Standard mappings are
@@ -122,11 +113,8 @@ The app also reads root-shaped `.azure/deployment.json`, so replay needs no
 manual output exports:
 
 ```bash
-cd 40-voice-agent
-dotnet run --file test_demo.cs
+az account set --subscription "<subscription-id>"
 dotnet run --file demo.cs -- --preflight --location eastus2
-az bicep build --file infra/resources.bicep --stdout
-az bicep lint --file infra/resources.bicep
 mkdir -p .azure
 az group create --name rg-foundry-voice-agent-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 outputs="$(az deployment group create --resource-group rg-foundry-voice-agent-demo --name voice-agent-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query properties.outputs -o json)"
@@ -139,7 +127,9 @@ The standalone commands save outputs; the root runner saves the required
 `{subscription,resourceGroup,outputs}` envelope automatically.
 Standalone replay can instead supply `FOUNDRY_PROJECT_ENDPOINT`.
 Bicep exposes `location`, `principalId`, `accountName`, `projectName` and
-`managedModel` (`gpt-realtime` or documented `gpt-realtime-2.1`).
+`managedModel` (`gpt-realtime` or documented `gpt-realtime-2.1`). To override
+defaults manually, pass `accountName`, `projectName`, or `managedModel` in
+`--parameters`.
 
 ## Evidence and cost
 
@@ -159,13 +149,25 @@ unit-test data, not evidence of a cloud session.
 Resources and the saved agent **remain deployed**. Managed voice inference,
 transcription/synthesis and retained conversation audio can be billable;
 preview availability is not a promise of free usage or an SLA. There is no
-reserved model capacity in this template. Delete the isolated RG when finished:
-`az group delete --name rg-foundry-voice-agent-demo --yes --no-wait`.
+reserved model capacity in this template.
 
 The committed synthetic WAV was generated locally with macOS `say`, Samantha,
 145 words/minute, mono PCM16 24 kHz. `dotnet run --file generate_audio.cs` regenerates it
 on macOS; the fixed committed bytes run unchanged on Linux/Windows. No personal
 data, cloud TTS service or microphone recording is included.
+
+## Local validation
+
+```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+dotnet run --file test_demo.cs
+```
+
+## Cleanup
+
+Run `azd down --purge` for the azd environment, or delete the dedicated manual
+resource group with `az group delete --name rg-foundry-voice-agent-demo --yes`.
 
 ## Official implementation sources
 
