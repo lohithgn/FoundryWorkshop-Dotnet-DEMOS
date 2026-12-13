@@ -38,6 +38,36 @@ DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --
 The two evaluation commands make billable live Foundry calls. The test harness is
 offline-only and never authenticates or creates cloud resources.
 
+## Deploy with azd
+
+Install the Azure Developer CLI and .NET 10 SDK, authenticate with Azure, then
+run these commands from this directory. The subscription-scope template creates
+the lab resource group and provisions only the Foundry account, project, model
+deployment, and role assignments:
+
+```bash
+azd env new evaluation-cicd
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd provision
+```
+
+`AZURE_PRINCIPAL_ID` is the object ID of the signed-in user. For a service
+principal, set `AZURE_PRINCIPAL_TYPE` to `ServicePrincipal` and provide that
+principal's object ID instead. The provisioned outputs include
+`FOUNDRY_PROJECT_ENDPOINT` and `AZURE_OPENAI_DEPLOYMENT`, which the demo reads;
+`AZURE_OPENAI_ENDPOINT` is also available for clients that need it.
+`azd provision` does not run the demo or configure GitHub Actions.
+
+GitHub Actions OIDC is a separate prerequisite: before enabling the workflow,
+configure its federated identity credential to trust the exact repository and
+environment subject, grant the identity Foundry User access to this lab's
+account, and set the required GitHub environment variables described in
+[GitHub Actions and secretless Azure access](#github-actions-and-secretless-azure-access).
+The `github-oidc.bicep` template is a separate deployment, not part of azd
+provisioning. Do not treat successful azd provisioning as evidence that GitHub
+OIDC is configured.
+
 ## Deploy / run
 
 .NET 10 SDK, Azure CLI with Bicep, `az login`, quota for `gpt-4.1-mini` in the deployment region,
