@@ -38,7 +38,9 @@ DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --
 The two evaluation commands make billable live Foundry calls. The test harness is
 offline-only and never authenticates or creates cloud resources.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 Install the Azure Developer CLI and .NET 10 SDK, authenticate with Azure, then
 run these commands from this directory. The subscription-scope template creates
@@ -46,18 +48,25 @@ the lab resource group and provisions only the Foundry account, project, model
 deployment, and role assignments:
 
 ```bash
+az login
+azd auth login
 azd env new evaluation-cicd
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd provision
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
+The resource group is `rg-foundry-evaluation-cicd-<env>`.
 `AZURE_PRINCIPAL_ID` is the object ID of the signed-in user. For a service
 principal, set `AZURE_PRINCIPAL_TYPE` to `ServicePrincipal` and provide that
 principal's object ID instead. The provisioned outputs include
 `FOUNDRY_PROJECT_ENDPOINT` and `AZURE_OPENAI_DEPLOYMENT`, which the demo reads;
 `AZURE_OPENAI_ENDPOINT` is also available for clients that need it.
-`azd provision` does not run the demo or configure GitHub Actions.
+`azd up` does not run the demo unless `RUN_LIVE_DEMO` is set to `true`, and does
+not configure GitHub Actions.
 
 GitHub Actions OIDC is a separate prerequisite: before enabling the workflow,
 configure its federated identity credential to trust the exact repository and
@@ -68,7 +77,28 @@ The `github-oidc.bicep` template is a separate deployment, not part of azd
 provisioning. Do not treat successful azd provisioning as evidence that GitHub
 OIDC is configured.
 
-## Deploy / run
+From the repository root, run `dotnet run --file deploy.cs -- --demo 23`.
+
+### Manual az (fallback)
+
+From this directory:
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+az provider register --namespace Microsoft.CognitiveServices --wait
+RG=lab23-evaluation
+az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create -g "$RG" -n lab23 --template-file infra/resources.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
+export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.projectEndpoint.value -o tsv)"
+export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.deployment.value -o tsv)"
+```
+
+For a service principal, pass `principalType=ServicePrincipal` and its object ID
+as `principalId`.
+
+## Prerequisites / run
 
 .NET 10 SDK, Azure CLI with Bicep, `az login`, quota for `gpt-4.1-mini` in the deployment region,
 resource/role assignment privileges, and Foundry cloud evaluation availability
@@ -78,15 +108,6 @@ The template creates the model deployment before the project to avoid concurrent
 account writes failing with ARM `RequestConflict`.
 
 ```bash
-az login
-az account set --subscription "<subscription-id>"
-az provider register --namespace Microsoft.CognitiveServices --wait
-RG=lab23-evaluation
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n lab23 -f infra/main.bicep \
-  -p principalId="$(az ad signed-in-user show --query id -o tsv)"
-export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.projectEndpoint.value -o tsv)"
-export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.deployment.value -o tsv)"
 mkdir -p .dotnet-home
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
@@ -94,8 +115,9 @@ DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-re
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --prompt regression
 ```
 
-For runner-created infrastructure, set `RG` to its actual recorded resource
-group (normally `rg-foundry-evaluation-cicd-demo`) instead. Keep that value for
+For azd- or runner-created infrastructure, set `RG` to its actual resource
+group (for example `rg-foundry-evaluation-cicd-evaluation-cicd` for the azd
+environment above, or normally `rg-foundry-evaluation-cicd-demo` for the runner). Keep that value for
 OIDC provisioning and cleanup below. The standalone commands above create
 `lab23-evaluation`; the historical GitHub setup used the runner's group.
 
@@ -254,9 +276,13 @@ override the failed step. Environment approval is essential for same-repo PRs to
 
 ## Offline validation / limitations / costs
 
+First build `demo.cs` as shown in the .NET 10 file-based runner section above;
+the test runs that built app with `--no-build`.
+
 ```bash
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
+DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 ```
 
 The C# test harness is the current offline test command. It verifies the Foundry auth
@@ -281,10 +307,11 @@ until permissions, budget and required checks are deliberately configured.
 ## Cleanup
 
 Delete cloud evaluation/run and stored response artifacts in the Foundry project
-if retaining the project; IDs are in the report. For the disposable lab:
+if retaining the project; IDs are in the report. For the disposable lab, use
+`azd down --purge` for the azd environment, or delete the manual group:
 
 ```bash
-az group delete -n "$RG" --yes --no-wait
+az group delete --name "$RG" --yes
 ```
 
 The CI managed identity and its federation are inside whichever group received
