@@ -16,6 +16,7 @@ dotnet restore demo.cs && dotnet build demo.cs
 dotnet restore deploy_lab.cs && dotnet build deploy_lab.cs
 dotnet restore cleanup.cs && dotnet build cleanup.cs
 dotnet restore test_demo.cs && dotnet build test_demo.cs
+dotnet restore test_deploy_lab.cs && dotnet build test_deploy_lab.cs
 ```
 
 ## Deploy
@@ -37,7 +38,7 @@ RESOURCE_GROUP="rg-foundry-agent-evaluation-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.projectEndpoint.value -o tsv)"
@@ -52,6 +53,29 @@ dotnet restore deploy_lab.cs
 dotnet build deploy_lab.cs
 dotnet run --file deploy_lab.cs -- --location eastus2
 ```
+
+## Deploy with azd
+
+Requires the Azure Developer CLI, .NET 10 SDK, and the same Azure permissions,
+region support, and model quota described above. From this folder, sign in and
+select a subscription, then provision the lab:
+
+```bash
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd up
+```
+
+The post-provision hook records deployment outputs in `.azure/deployment.json`.
+Run the demo with the azd environment:
+
+```bash
+azd exec dotnet run --file demo.cs --
+```
+
+When finished, `azd down` deletes the azd-managed resource group. The standalone
+`cleanup.cs` only handles deployments recorded by `deploy_lab.cs`.
 
 ## Run and present
 
@@ -119,9 +143,12 @@ incorrect product claims. This small lab does not verify groundedness or accurac
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet restore test_demo.cs
 dotnet build test_demo.cs
 dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
 dotnet restore cleanup.cs
 dotnet build cleanup.cs
 dotnet run --file demo.cs -- --help
