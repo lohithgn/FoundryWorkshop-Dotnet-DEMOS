@@ -112,7 +112,7 @@ dotnet run --file demo.cs --
 The preprovision hook requires the child identity ID. The remaining
 `ENTRA_*` variables, including the blueprint secret, are inherited from the
 PowerShell session and must not be stored in the azd environment. The template
-creates `rg-foundry-12-entra-agent-id-<environment-name>` and exports the
+creates `rg-foundry-entra-agent-id-<environment-name>` and exports the
 endpoint, deployment, and agent ID for the demo. Azure resources and inference
 are billable.
 

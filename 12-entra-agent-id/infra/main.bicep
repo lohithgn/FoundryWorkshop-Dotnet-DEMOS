@@ -6,7 +6,7 @@ param principalId string
 param agentIdentityId string
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-12-entra-agent-id-${environmentName}'
+  name: 'rg-foundry-entra-agent-id-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
