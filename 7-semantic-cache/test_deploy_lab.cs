@@ -18,6 +18,9 @@ var invalidSku = false;
 try { SemanticCacheDeployLab.Parse(["--redis-sku", "Balanced_B2"]); }
 catch (ArgumentException) { invalidSku = true; }
 Check(invalidSku, "An unsupported Redis SKU was accepted.");
+var labTemplate = SemanticCacheDeployLab.TemplatePath(Directory.GetCurrentDirectory());
+Check(Path.GetFileName(labTemplate) == "resources.bicep" && File.Exists(labTemplate),
+    "The direct deployment must target the resource-group template, not the azd subscription wrapper.");
 var invalidPrefix = false;
 try { SemanticCacheDeployLab.Parse(["--prefix", "../bad"]); }
 catch (ArgumentException) { invalidPrefix = true; }
