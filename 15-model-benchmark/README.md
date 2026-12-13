@@ -21,6 +21,27 @@ registration object ID or client ID. Ensure `DefaultAzureCredential` actually
 selects that workload identity; changing the Bicep principal does not configure
 local authentication.
 
+## Deploy with azd
+
+From this directory, sign in and create an azd environment. Set the principal
+ID to the signed-in user's object ID, or set `AZURE_PRINCIPAL_TYPE` to
+`ServicePrincipal` and use the service principal object ID for an application.
+The deployment uses `eastus2` by default; set `AZURE_LOCATION` to another
+available region if needed.
+
+```bash
+az login
+azd auth login
+azd env new model-benchmark
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+```
+
+`azd up` provisions the resource group and model deployments, then runs the
+postprovision hook to write `.azure/deployment.json`. To remove the deployment,
+run `azd down`.
+
 From this directory, check availability **before** deployment:
 
 ```bash
