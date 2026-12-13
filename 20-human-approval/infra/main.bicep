@@ -1,50 +1,32 @@
-targetScope = 'resourceGroup'
+targetScope = 'subscription'
 
-param location string = 'eastus2'
-@description('Object ID of the presenter signed in with az login.')
+param environmentName string
+param location string
 param principalId string
-param accountName string = 'approval-${uniqueString(resourceGroup().id)}'
 param deploymentName string = 'gpt-4.1-mini'
 
-var securityTags = {
-  SecurityControl: 'Ignore'
-  SecurityExemption: 'StorageAccountKeyAccess'
-}
-
-resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
-  tags: securityTags
-  name: accountName
+resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
+  name: 'rg-foundry-20-human-approval-${environmentName}'
   location: location
-  kind: 'AIServices'
-  sku: { name: 'S0' }
-  properties: {
-    customSubDomainName: accountName
-    disableLocalAuth: true
-    publicNetworkAccess: 'Enabled'
-    allowProjectManagement: true
+  tags: {
+    SecurityControl: 'Ignore'
+    SecurityExemption: 'StorageAccountKeyAccess'
+    managedBy: 'foundry-lab-script'
+    lab: '20-human-approval'
+    'azd-env-name': environmentName
   }
 }
 
-resource model 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = {
-  tags: securityTags
-  parent: account
-  name: deploymentName
-  sku: { name: 'GlobalStandard', capacity: 10 }
-  properties: {
-    model: { format: 'OpenAI', name: 'gpt-4.1-mini', version: '2025-04-14' }
-  }
-}
-
-var role = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
-resource inference 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(account.id, principalId, role)
-  scope: account
-  properties: {
+module lab 'resources.bicep' = {
+  name: 'lab'
+  scope: group
+  params: {
+    location: location
     principalId: principalId
-    principalType: 'User'
-    roleDefinitionId: role
+    deploymentName: deploymentName
   }
 }
 
-output endpoint string = 'https://${account.name}.openai.azure.com/'
-output deployment string = model.name
+output AZURE_RESOURCE_GROUP string = group.name
+output AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint
+output AZURE_OPENAI_DEPLOYMENT string = lab.outputs.deployment

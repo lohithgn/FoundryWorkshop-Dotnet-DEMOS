@@ -8,6 +8,42 @@ A Foundry model proposes a **synthetic** workshop booking through function
 calling. The application, not the model, validates the proposal and owns the
 execution gate. Nothing is booked by the default command.
 
+## Deploy with azd
+
+From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+The postprovision hook writes `.azure/deployment.json` in the classic runner's
+shape. `azd up` provisions only; set `azd env set RUN_LIVE_DEMO true` to run
+the live demo once after provisioning. There are no automatic DNS/RBAC retries;
+rerun after propagation. The subscription-scope `infra/main.bicep` wrapper
+creates the resource group and calls the unchanged `infra/resources.bicep`.
+Override the model deployment name with `AZURE_DEPLOYMENT_NAME` (default
+`gpt-4.1-mini`). Use a separate environment name if another deployment already
+owns `rg-foundry-20-human-approval-demo`; don't mix lifecycle tools on one group.
+`azd down --purge` deletes this environment's resources.
+
+Register `Microsoft.CognitiveServices` and use a supported region with
+`gpt-4.1-mini` quota. Deployment requires resource creation and role-assignment
+rights.
+
 ## Deploy
 
 Requires the .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
@@ -20,7 +56,7 @@ az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RG=rg-foundry-human-approval-demo
 az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n demo --template-file infra/main.bicep \
+az deployment group create -g "$RG" -n demo --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.endpoint.value -o tsv)"
@@ -59,8 +95,8 @@ unexpected operations, and mismatched arguments still fail before any action.
 
 ```bash
 dotnet run --file test_demo.cs
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 This is a local single-machine approval UI, not a production authorization
