@@ -54,32 +54,12 @@ accounts. Do not query real mail or files during this identity-only exercise.
 
 `demo.cs`, `configure_connection.cs`, and `test_demo.cs` are standalone .NET 10
 file-based apps. They have no project/solution file or NuGet dependencies. The
-root `dotnet run --file deploy.cs -- --demo 35` runner uses them.
+root runner uses them.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
+Python-era evidence below is historical and does not validate the .NET port;
+no .NET live Azure validation is claimed.
 
-Run this command block from the repository root; if already in `35-work-iq`,
-skip the first `cd` line. It restores and compiles each app, runs the offline
-assertion harness, then exercises help and configuration-only paths:
-
-```bash
-cd 35-work-iq
-dotnet restore demo.cs
-dotnet restore configure_connection.cs
-dotnet restore test_demo.cs
-dotnet build demo.cs --no-restore
-dotnet build configure_connection.cs --no-restore
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs --no-build
-dotnet run --file demo.cs -- --help
-dotnet run --file configure_connection.cs -- --help
-dotnet run --file demo.cs -- --validate-config
-```
-
-There is no `.csproj` or test SDK, so the offline test command is
-`dotnet run --file test_demo.cs --no-build` rather than `dotnet test`.
+See [Local validation](#local-validation) for the offline assertion harness.
 
 `--validate-config` only reads `.azure/deployment.json` and environment values;
 it makes no network requests and requires a deployment record. The test harness
@@ -102,24 +82,9 @@ compatibility and the two-user live check still need validation against the
 preview service with an approved test tenant. The C# port has not been
 live-validated.
 
-## 1. Provision the Azure infrastructure
+## Deploy
 
-From the repository root:
-
-```bash
-dotnet run --file deploy.cs -- --demo 35
-```
-
-On the **first** run without tenant setup, Azure infrastructure is deployed and
-outputs are saved, but the live phase must **fail** with a missing-connection
-error. This is not a successful Work IQ test. Complete steps 2 and 3, then rerun
-the root command to exercise the complete workflow.
-
-The template creates a dedicated Foundry account, `gpt-4.1-mini`, project,
-Foundry User for the developer, and project-scoped Foundry Project Manager for
-connection administration. It does not create an OAuth app or bypass consent.
-
-## Deploy with azd
+### azd (primary)
 
 From this directory, create an azd environment and set the deployment location
 and the object ID of the Azure CLI user. Then deploy:
@@ -128,12 +93,14 @@ and the object ID of the Azure CLI user. Then deploy:
 az login
 azd auth login
 azd env new work-iq
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 ```
 
-azd provisions `rg-foundry-work-iq-<environment>` and saves its deployment
+azd provisions `rg-foundry-work-iq-<environment-name>` and saves its deployment
 outputs to `.azure/deployment.json` for `demo.cs`. Before using the live Work IQ
 connection, an administrator must manually provision the Work IQ service
 principal, register and configure the confidential OAuth application, grant
@@ -141,11 +108,25 @@ tenant-wide admin consent for delegated `WorkIQAgent.Ask`, and complete the
 connection setup in [step 2](#2-administrator-configure-the-oauth-application-and-connection).
 azd does not create the OAuth application or grant consent.
 
-Alternatively, deploy manually:
+For the optional second user, set `AZURE_SECOND_PRINCIPAL_ID` with
+`azd env set` before provisioning.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 35`.
+
+On the **first** root-runner run without tenant setup, infrastructure is deployed
+but the live phase must **fail** with a missing-connection error. Complete steps
+2 and 3, then rerun the root command to exercise the complete workflow.
+The template creates a dedicated Foundry account, `gpt-4.1-mini`, project,
+Foundry User for the developer, and project-scoped Foundry Project Manager for
+connection administration. It does not create an OAuth app or bypass consent.
+
+### Manual az (fallback)
+
+From this lab directory:
 
 ```bash
-cd 35-work-iq
-dotnet run --file test_demo.cs
+az login
+az account set --subscription "<subscription-id>"
 az group create --name rg-foundry-work-iq-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 mkdir -p .azure
 az deployment group create --resource-group rg-foundry-work-iq-demo \
@@ -154,6 +135,7 @@ az deployment group create --resource-group rg-foundry-work-iq-demo \
   --query properties.outputs -o json > .azure/deployment.json
 ```
 
+Optionally add `secondPrincipalId="<second-user-object-id>"` to the parameters.
 The manual output-only record is supported by this lab. The root runner saves
 subscription/group metadata too. If using environment configuration instead,
 set `FOUNDRY_PROJECT_ENDPOINT`, `FOUNDRY_PROJECT_RESOURCE_ID`,
@@ -251,17 +233,13 @@ and use the same profile question. Inspect the Work IQ/A2A trace and authorizati
 prompt. Don't paste tokens into playground messages. Portal answers aren't
 automatically added to the local reports.
 
-## Costs, cleanup and current validation status
+## Costs and current validation status
 
 Model inference and Work IQ usage incur charges. This lab has no Function,
 Search, database, or continuously running compute plan. Azure resources and the
 agent intentionally remain for the presentation.
 
-```bash
-az group delete --name rg-foundry-work-iq-demo --yes
-```
-
-The repository cleanup script discovers lab 35 automatically. Separately revoke
+Separately revoke
 this lab's OAuth application consent and delete a dedicated lab app/secret when
 no longer needed, **only if your administrator confirms it is not shared**.
 Deleting a resource group does not remove Entra apps, Copilot billing policies,
@@ -274,6 +252,25 @@ deployment and saved-agent readback passed, but the live OAuth connection failed
 and administrator setup, billing confirmation and individual user sign-in were
 unavailable. See [the verification log](../tests.md). Neither offline mocks,
 successful deployment nor a model-only response count as a live Work IQ pass.
+
+## Local validation
+
+From this lab directory:
+
+```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+dotnet run --file test_demo.cs
+```
+
+## Cleanup
+
+Run `azd down --purge` for the azd environment, or delete the dedicated manual
+resource group:
+
+```bash
+az group delete --name rg-foundry-work-iq-demo --yes
+```
 
 References:
 [native Work IQ](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/work-iq),

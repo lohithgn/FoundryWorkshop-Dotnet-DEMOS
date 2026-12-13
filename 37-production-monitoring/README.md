@@ -1,8 +1,7 @@
 # Lab 37 - Detect, diagnose, and recover a live agent regression
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
+Python-era evidence below is historical and does not validate the .NET port;
+no .NET live Azure validation is claimed.
 
 > **Historical Python live verification on 2026-10-27 (pre-migration Python
 > harness; not .NET evidence): blocked, not a completed demo.**
@@ -50,29 +49,6 @@ endpoint routing, and native continuous-evaluation rules; project Responses and
 Azure Monitor APIs provide actual traffic and telemetry. The C# UI never fabricates
 an evaluation or trace result.
 
-From this directory, the exact offline restore/build/test and safe CLI checks are:
-
-```bash
-mkdir -p .dotnet-tmp
-export TMPDIR="$PWD/.dotnet-tmp"
-trap 'rm -rf "$PWD/.dotnet-artifacts" "$PWD/.dotnet-tmp"' EXIT
-dotnet restore demo.cs
-dotnet restore deploy_lab.cs
-dotnet restore ui.cs
-dotnet restore test_demo.cs
-dotnet restore test_azd.cs
-dotnet build demo.cs --no-restore
-dotnet build deploy_lab.cs --no-restore
-dotnet build ui.cs --no-restore
-dotnet build test_demo.cs --no-restore
-dotnet build test_azd.cs --no-restore
-dotnet run --file test_demo.cs --no-restore
-dotnet run --file test_azd.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file ui.cs -- --help
-```
-
 `deploy_lab.cs --infra-only` provisions billable Azure resources and is not an
 offline test. Full `deploy_lab.cs` and `demo.cs --live-test` perform paid/live cloud
 operations and were not part of validation. They never silently substitute local
@@ -107,46 +83,58 @@ Publisher for trace ingestion, plus Reader on Application Insights and Log
 Analytics Reader on its workspace for service-side trace access. No Azure credentials are stored in the repository
 or sent to the browser.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 From this directory, sign in and provision the lab:
 
 ```bash
+az login
 azd auth login
 azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 ```
 
+The resource group is `rg-foundry-production-monitoring-<environment-name>`.
 The postprovision hook writes `.azure/deployment.json` for the demo. Then run
 `dotnet run --file demo.cs -- --setup` and `dotnet run --file demo.cs -- --live-test`
 or start the UI as described below. These commands create billable resources and
-invoke paid services. Remove the azd environment's resources with `azd down`.
+invoke paid services.
 The shared azd hook must be available at `../tools/azd-hooks.cs`.
 
-## Deploy and test
+From the repository root, run `dotnet run --file deploy.cs -- --demo 37`.
 
-From this directory:
+### Manual az (fallback)
 
-```bash
-dotnet run --file deploy_lab.cs -- --prefix rg-foundry
-```
-
-Only **rg-foundry-production-monitoring-demo** is deployed. The command provisions
-the infrastructure, runs unit tests, creates the persistent agents/evaluations/
-rules, then exercises the complete live scenario.
-The shared standalone-runner default is `rg-foundry-student`; use the explicit
-prefix above to reproduce the presenter's deployment.
-
-The standalone wrapper requires its `.azure/lab-deployment.json` ownership record
-and matching `managedBy`/`lab` group tags for reuse. Do not pre-create the reference
-group below or use an unrecorded group created by another deployment path.
-
-The equivalent tagged resource-group creation command is:
+From this lab directory:
 
 ```bash
-az group create --name rg-foundry-production-monitoring-demo --location eastus2 --tags managedBy=foundry-lab-script lab=37-production-monitoring SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az login
+az account set --subscription "<subscription-id>"
+RG=rg-foundry-production-monitoring-demo
+az group create --name "$RG" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+mkdir -p .azure
+az deployment group create --resource-group "$RG" --name production-monitoring-demo \
+  --template-file infra/resources.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 \
+  --query properties.outputs -o json > .azure/deployment.json
 ```
+
+Run `dotnet run --file demo.cs -- --setup` and then
+`dotnet run --file demo.cs -- --live-test` to create the agents and run the paid
+live scenario.
+
+The standalone alternative is `dotnet run --file deploy_lab.cs -- --prefix rg-foundry`;
+it provisions the infrastructure, runs tests, creates agents and rules, and runs
+the live scenario. Its default prefix is `rg-foundry-student`. The wrapper
+requires its `.azure/lab-deployment.json` ownership record and matching
+`managedBy`/`lab` group tags for reuse. Do not pre-create its group or use an
+unrecorded group created by another deployment path.
 
 To repeat without reprovisioning:
 
@@ -208,7 +196,7 @@ The local UI shows the same cloud evaluation evidence through APIs; it does not
 fabricate portal screenshots, invent alerts, or assert that Azure budget alerts
 are hard caps.
 
-## Evidence, cost, and cleanup
+## Evidence and cost
 
 Ignored `.azure/agents.json` records actual version, evaluation and rule IDs.
 `.azure/live-report.json` retains the six responses, their matching cloud verdicts,
@@ -221,10 +209,24 @@ according to the selected services' pricing. Enabled rules continue evaluating
 new agent traffic; the hourly limit is not a subscription spending cap.
 Agents, endpoints and rules remain deployed for presentation.
 
-Stop the UI, then remove **only this lab's** resources when finished:
+## Local validation
+
+From this lab directory:
 
 ```bash
-az group delete --name rg-foundry-production-monitoring-demo --yes --no-wait
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+dotnet run --file test_demo.cs
+dotnet run --file test_azd.cs
+```
+
+## Cleanup
+
+Stop the UI, then run `azd down --purge` for the azd environment, or remove
+**only this lab's** manual group:
+
+```bash
+az group delete --name rg-foundry-production-monitoring-demo --yes
 ```
 
 References:
