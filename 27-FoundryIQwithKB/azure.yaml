@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://aka.ms/azure-dev/v1.0/azure.yaml.json
-name: foundry-FoundryIQwithKB
+name: foundry-foundryiqwithkb
 infra:
   provider: bicep
 hooks:
