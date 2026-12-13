@@ -10,7 +10,7 @@ param optimizationDeploymentName string = 'gpt-5'
 param capacity string = '10'
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-44-evaluation-optimizer-${environmentName}'
+  name: 'rg-foundry-evaluation-optimizer-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'

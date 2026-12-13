@@ -63,7 +63,7 @@ foreach (var (environment, outputName) in outputMappings)
         throw new InvalidDataException($"The azd output {environment} must map to {outputName}.");
 var resources = template["resources"]!.AsArray();
 var group = resources.Single(resource => resource?["type"]?.ToString() == "Microsoft.Resources/resourceGroups")!;
-if (!group["name"]!.ToString().Contains("rg-foundry-44-evaluation-optimizer-", StringComparison.Ordinal)
+if (!group["name"]!.ToString().Contains("rg-foundry-evaluation-optimizer-", StringComparison.Ordinal)
     || group["tags"]?["SecurityControl"]?.ToString() != "Ignore"
     || group["tags"]?["SecurityExemption"]?.ToString() != "StorageAccountKeyAccess")
     throw new InvalidDataException("The azd resource group must retain the lab name and required security tags.");
