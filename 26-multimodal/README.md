@@ -6,6 +6,42 @@ it with visual ground truth. No personal images, scanned receipts, external imag
 URLs, or API keys are used. Default execution is noninteractive and makes two
 real cloud requests.
 
+## Deploy with azd
+
+From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+The postprovision hook writes `.azure/deployment.json` in the classic runner's
+shape. `azd up` provisions only; set `azd env set RUN_LIVE_DEMO true` to run the
+live demo once after provisioning. There are no automatic DNS/RBAC retries; rerun
+after propagation. The subscription-scope `infra/main.bicep` wrapper creates the
+resource group and calls the unchanged `infra/resources.bicep` template.
+Overrides are `AZURE_DEPLOYMENT_NAME` (default `receipt-vision`) and
+`AZURE_PRINCIPAL_TYPE` (default `User`; also `ServicePrincipal` or `Group`).
+The template keeps its account-name and capacity defaults. Deployment requires
+the `Microsoft.CognitiveServices` resource provider, model availability and quota
+in the chosen region, and resource-creation and role-assignment rights described
+below. Use a separate environment name if the classic flow already owns
+`rg-foundry-multimodal-demo`; do not mix lifecycle tools on one group.
+`azd down --purge` deletes this environment's resources.
+
 ## Images and truth
 
 The included `images/clear.png` shows merchant `WORKSHOP CAFE`, currency `USD`,
@@ -48,7 +84,7 @@ RG=foundry-lab26
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --name lab26 -g "$RG" --template-file infra/main.bicep \
+az deployment group create --name lab26 -g "$RG" --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab26 --query properties.outputs.endpoint.value -o tsv)
@@ -60,7 +96,7 @@ dotnet run --file demo.cs --no-build
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs --no-build
-az bicep build --file infra/main.bicep --stdout >/dev/null
+az bicep build --file infra/resources.bicep --stdout >/dev/null
 ```
 
 The packaged files are real 640×400 PNGs, sent as base64 `data:image/png` URLs
