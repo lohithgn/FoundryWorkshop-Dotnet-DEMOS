@@ -9,6 +9,44 @@ then restores the previous version and verifies the same questions again.
 It does not mistake a local Agent Framework script or a project-only agent call
 for publishing.
 
+## Deploy with azd
+
+From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+The postprovision hook writes `.azure/deployment.json` in the classic runner's
+shape. `azd up` provisions only; set `azd env set RUN_LIVE_DEMO true` to run the
+live lifecycle demo once after provisioning. The live demo creates preview
+application and deployment resources; failures are reported without automatic
+retries (rerun after DNS/RBAC propagation). azd uses the standard layout:
+`infra/main.bicep` is a subscription-scope wrapper that creates the resource
+group and calls the unchanged resource-group template `infra/resources.bicep`.
+String overrides are `AZURE_DEPLOYMENT_NAME` (default `gpt-4.1-mini`) and
+`AZURE_PRINCIPAL_TYPE` (default `User`; allowed values `User` and
+`ServicePrincipal`). Agent lifecycle is a preview feature, so this template
+keeps its default `eastus2` location; confirm preview availability in your
+subscription and region before deploying. Use a separate environment name if
+the classic flow already owns `rg-foundry-agent-lifecycle-demo`; do not mix
+lifecycle tools for one group. `azd down --purge` deletes this environment's
+resources.
+
 ## Important: publishing-model transition
 
 Microsoft Learn now describes a newer agent object model in which each new agent
@@ -53,7 +91,7 @@ Use a disposable resource group; run from this directory:
 az login
 az account set --subscription "<subscription-id>"
 az group create -n lab24-lifecycle -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g lab24-lifecycle -n lab24 -f infra/main.bicep \
+az deployment group create -g lab24-lifecycle -n lab24 -f infra/resources.bicep \
   -p principalId="$(az ad signed-in-user show --query id -o tsv)"
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.projectEndpoint.value -o tsv)"
 export FOUNDRY_PROJECT_RESOURCE_ID="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.projectResourceId.value -o tsv)"
@@ -117,7 +155,7 @@ dotnet run --file demo.cs --no-build -- --project-resource-id invalid
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs --no-build
-az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 ```
 
 The C# offline harness validates ARM request bodies/tags, rollout and same-endpoint
