@@ -1,6 +1,6 @@
 # 44 — Cloud evaluator breadth and native agent optimizer
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> .NET 10 file-based C# is the lab workflow. Python-era
 > evidence below is historical and does not validate the .NET port; no .NET live
 > Azure validation is claimed.
 
@@ -14,58 +14,59 @@ The held-out gate approves only an improved candidate with score ≥0.8; ties/re
 
 If generation is unavailable, the optimizer still attempts the documented two-row inline training alternative to collect independent native optimizer evidence; **overall status remains BLOCKED** because the requested generated dataset did not succeed. No offline fallback can produce live PASS.
 
-## Run
+## Prerequisites
 
 Requires the .NET 10 SDK, Azure CLI/Bicep, a signed-in Entra user with resource
 creation/role-assignment rights and Foundry User (assigned by Bicep), both model
 quotas below, and native dataset-generation/evaluation/optimizer availability.
 SDK serialization and successful deployment alone do not prove preview access.
 
-To deploy, test and run the lab through the shared runner, from the repository root:
+## Deploy
+
+### azd (primary)
+
+From this lab directory, sign in with Azure CLI and the Azure Developer CLI:
 
 ```bash
-dotnet run --file deploy.cs -- --demo 44 --location eastus2
-```
-
-The shared runner requires the azd migration update to support this lab's
-`infra/resources.bicep` layout.
-
-### Deploy with azd
-
-From this lab directory, sign in with `azd auth login`, then run:
-
-```bash
+az login
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-dotnet run --file demo.cs
+azd env get-values
 ```
 
-Choose the subscription and `eastus2` when prompted. The postprovision hook
-uses the shared `tools/azd-hooks.cs` to write `.azure/deployment.json` and runs
-the native service preflight; it requires the shared azd migration tools.
-Set optional parameters with `azd env set`, for example
-`azd env set AZURE_OPTIMIZATION_DEPLOYMENT_NAME gpt-5`. The generated account
-name remains resource-group-specific unless `AZURE_ACCOUNT_NAME` is set.
-Use `azd down` to remove the azd-managed resource group when finished.
+This creates `rg-foundry-evaluation-optimizer-<environment-name>`. The
+postprovision hook writes `.azure/deployment.json` and runs the native service
+preflight. Optional azd settings `AZURE_ACCOUNT_NAME`, `AZURE_PROJECT_NAME`,
+`AZURE_DEPLOYMENT_NAME`, `AZURE_OPTIMIZATION_DEPLOYMENT_NAME`, and
+`AZURE_CAPACITY` correspond respectively to the manual parameters `accountName`,
+`projectName`, `deploymentName`, `optimizationDeploymentName`, and `capacity`.
+Set them with `azd env set` before provisioning or pass them to the manual
+command below. The generated account name is resource-group-specific.
 
-To deploy manually instead, from this lab directory:
+From the repository root, run `dotnet run --file deploy.cs -- --demo 44`.
+
+### Manual az (fallback)
+
+From this lab directory:
 
 ```bash
 az account set --subscription "<subscription-id>"
+RESOURCE_GROUP="rg-foundry-evaluation-optimizer-demo"
 mkdir -p .azure
-az group create --name rg-foundry-evaluation-optimizer-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --resource-group rg-foundry-evaluation-optimizer-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --resource-group "$RESOURCE_GROUP" --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
-dotnet run --file demo.cs -- --preflight
-dotnet run --file demo.cs
 ```
-From this lab directory, restore/build and run safe help and offline checks:
+
+## Local validation
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
+az bicep build --file infra/main.bicep
+az bicep build --file infra/resources.bicep
 dotnet run --file test_demo.cs
 ```
 
@@ -74,6 +75,8 @@ tool definitions, project-scoped cloud evaluation versus account-scoped model
 inference, and a stage-only preflight failure overwriting an earlier PASS report
 with BLOCKED and a nonzero exit. Native generation uses `/data_generation_jobs`
 for submission, polling and cancellation.
+
+## Run
 
 After an authorized deployment and configuration of the documented outputs, run
 the native service preflight and workflow:
@@ -124,7 +127,7 @@ Any missing core stage results in `BLOCKED`, exit 1. The .NET `--stage evaluator
 
 Ignored `.azure/` contains root-compatible deployment state, ARM/live transcripts, generation job and dataset IDs, real agent response/tool-call IDs, native evaluator outputs, exact optimizer request/job/candidates, held-out decision, and cleanup evidence. No access tokens or authentication secrets are stored.
 
-## Bounded cost and cleanup
+## Bounded cost
 
 Generation, cloud evaluators, optimizer candidates and model Responses all make
 paid service/model requests. The small job bounds are not a monetary spending
@@ -135,11 +138,14 @@ At most one generation job (two samples), one breadth evaluation run (two rows �
 
 The generated training source excludes refunds; the refund question is reserved for native `validation_set`. The full catalog belongs in baseline agent instructions so heldout measures instruction quality, not unavailable knowledge. The optimizer evaluates prompt-agent configuration entirely in cloud. Client function execution is measured by the separate actual-model tool-trace evaluation; it is not falsely claimed to execute inside prompt-agent optimization or through a persisted prompt-agent tool endpoint.
 
-After inspecting evidence, delete only the dedicated lab group (confirm the
-subscription and actual name, especially when using a custom runner prefix):
+## Cleanup
+
+After inspecting evidence, confirm the subscription and actual group name,
+especially when using a custom runner prefix. Use `azd down --purge` for the
+azd environment, or set `RESOURCE_GROUP` to the dedicated manual group and run:
 
 ```bash
-az group delete --name rg-foundry-evaluation-optimizer-demo --yes --no-wait
+az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
 Ignored local reports remain. A timed-out job's cancellation request is not

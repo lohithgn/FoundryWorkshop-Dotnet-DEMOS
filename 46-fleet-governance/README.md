@@ -1,6 +1,6 @@
 # 46 — Native two-project fleet governance
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> .NET 10 file-based C# is the lab workflow. Python-era
 > evidence below is historical and does not validate the .NET port; no .NET live
 > Azure validation is claimed.
 >
@@ -18,7 +18,7 @@ Azure Monitor rows are correlated by project ID, agent name, telemetry ID and ru
 This is fleet governance, not a claim that every Microsoft security service or
 every Foundry Control Plane portal screen has been configured.
 
-## Deploy and run
+## Prerequisites
 
 .NET 10 SDK, Azure CLI/Bicep, signed-in Entra user with deployment, role-assignment
 and RG policy-assignment rights, model quota and external-agent preview access.
@@ -26,7 +26,9 @@ All resources are eastus2; one `gpt-5.4-mini` GlobalStandard deployment at capac
 **5**, shared between the projects. Application Insights/Log Analytics are billable.
 No gateway, Defender plan, Purview subscription or broad tenant identity changes.
 
-### Deploy with azd
+## Deploy
+
+### azd (primary)
 
 Install the Azure Developer CLI, .NET 10 SDK and Azure CLI, and sign in to both
 `azd` and Azure CLI as the same Entra user. From this lab directory, select the
@@ -40,61 +42,52 @@ azd env set AZURE_SUBSCRIPTION_ID <subscription-id>
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID <signed-in-user-object-id>
 azd up
+azd env get-values
 ```
 
 `AZURE_LOCATION` is required. `AZURE_ACCOUNT_NAME` can optionally override the
 generated account name; `AZURE_DEPLOYMENT_NAME` defaults to `gpt-5.4-mini`.
+Set these with `azd env set` before provisioning, or pass `accountName` and
+`deploymentName` respectively to the manual command below.
 Provisioning creates `rg-foundry-fleet-governance-<environment-name>` and
-the postprovision hook writes `.azure/deployment.json` for the demo. Run
-`dotnet run --file demo.cs -- --timeout 600` from this directory. The hook
-requires the shared `tools/azd-hooks.cs` from the azd pilot. If needed, use
-`azd env get-values` to set the output variables in your shell before running
-the demo.
+the postprovision hook writes `.azure/deployment.json` for the demo.
 
-Run `azd down` for this environment to delete its dedicated resource group,
-including the RG-scoped Audit policy assignment and billable Monitor resources.
-Confirm the selected environment and subscription first. The standalone
-helper's separately recorded group is not removed by `azd down`.
+From the repository root, run `dotnet run --file deploy.cs -- --demo 46`.
 
-From this lab directory, restore/build and run safe help and offline checks:
+### Manual az (fallback)
+
+From this lab directory:
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
+az account set --subscription "<subscription-id>"
+RESOURCE_GROUP="rg-foundry-fleet-governance-demo"
+export AZURE_RESOURCE_GROUP="$RESOURCE_GROUP"
+mkdir -p .azure
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --resource-group "$RESOURCE_GROUP" --template-file infra/resources.bicep \
+  --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
+  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+```
+
+The standalone `deploy_lab.cs` helper is also available; it creates and records
+its own group in `.azure/lab-deployment.json` and refuses unrecorded or unowned
+groups and subscription/target changes. `--infra-only` deploys billable resources
+without running live gates; do not pre-create its group.
+
+## Local validation
+
+```bash
+az bicep build --file infra/main.bicep
+az bicep build --file infra/resources.bicep
 dotnet run --file test_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file deploy_lab.cs -- --self-test
 ```
 
-To deploy, test and run the lab through the shared runner, from the repository root:
+## Run
+
+After confirming subscription, location, user permissions, and charges, run:
 
 ```bash
-dotnet run --file deploy.cs -- --demo 46
-```
-
-After confirming subscription, location, user permissions, and charges, deploy
-using the standalone ownership-checked helper. `--infra-only` still creates
-billable Azure resources; without it, the helper also runs live gates:
-
-```bash
-dotnet run --file deploy_lab.cs -- --infra-only
 dotnet run --file demo.cs -- --timeout 600
-```
-
-The wrapper creates and records its group in `.azure/lab-deployment.json`.
-Reuse requires both that record and matching `managedBy`/`lab` ownership tags;
-unrecorded/unowned groups or changed subscriptions/targets are refused.
-`--infra-only` skips live gates. Fresh default is the requested RG; existing
-recorded owned targets are retained. Equivalent tagged RG command (reference,
-**not a pre-create step for the wrapper**):
-
-```bash
-az group create --name rg-foundry-fleet-governance-demo --location eastus2 --tags managedBy=foundry-lab-script lab=46-fleet-governance SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 ```
 
 Bicep requires `location` and `principalId` (**User**); Foundry child writes are
@@ -190,13 +183,14 @@ establish .NET live behavior.
 
 Agents, external registration, the RG-scoped Audit assignment and Monitor
 resources remain deployed; telemetry ingestion/retention can continue billing.
-Stop this lab's instrumented processes. For an azd deployment, use `azd down`
-as described above. For a standalone helper deployment, confirm the subscription
-and actual group in `.azure/deployment.json` (recorded/custom targets can differ),
-then delete only the dedicated lab group:
+Stop this lab's instrumented processes and confirm the subscription and actual
+group (recorded/custom targets can differ). Use `azd down --purge` for the azd
+environment, or set `RESOURCE_GROUP` to the dedicated manual or
+standalone-helper group and run the command below.
+The helper's separately recorded group is not removed by `azd down --purge`:
 
 ```bash
-az group delete --name rg-foundry-fleet-governance-demo --yes --no-wait
+az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
 Do not delete shared Monitor workspaces or change tenant Defender/Purview settings

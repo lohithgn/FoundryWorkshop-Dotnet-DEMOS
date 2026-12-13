@@ -1,6 +1,6 @@
 # 45 — Permission-native Foundry IQ + Fabric IQ
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> .NET 10 file-based C# is the lab workflow. Python-era
 > evidence below is historical and does not validate the .NET port; no .NET live
 > Azure validation is claimed.
 
@@ -19,7 +19,7 @@ Two **native** integrations, using synthetic data only:
   This is an actual Fabric IQ data-agent integration, not a local CSV query or an
   invented ontology API. The CSV is solely the synthetic provisioning asset.
 
-## Deploy and run
+## Prerequisites
 
 The .NET 10 SDK, Azure CLI/Bicep, signed-in Entra user with resource/role-assignment
 rights, supported model quota, and permission-filter preview availability.
@@ -29,24 +29,63 @@ embedding capacity **1** are throughput allocations, not prepaid PTUs or spendin
 caps; no Fabric capacity is purchased automatically. Chat capacity 5 avoids
 throttling two ~900-token permission probes.
 
-From this lab directory, restore/build and run safe help and offline checks:
+The Fabric data-agent smoke test requires a separately provisioned Fabric
+capacity and an administrator-approved synthetic workspace and data agent.
+The two-real-user test also requires a second, separately signed-in Entra user
+with access configured as described below. Neither deployment path creates these
+prerequisites or their permissions; those portions remain blocked until prepared.
+
+## Deploy
+
+### azd (primary)
+
+From this lab directory, sign in and configure the deployment:
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet run --file deploy_lab.cs -- --help
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
 ```
 
-To deploy, test and run the lab through the shared runner, from the repository root:
+This creates `rg-foundry-governed-iq-demo` and the postprovision hook writes
+`.azure/deployment.json`. The demo requires a group name ending in
+`-governed-iq-demo`, so use the `demo` environment. Search defaults to `westus2`; override
+it before provisioning with `azd env set AZURE_SEARCH_LOCATION <region>`, or
+set `searchLocation=<region>` in the manual command below.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 45`.
+
+### Manual az (fallback)
+
+From this lab directory:
 
 ```bash
-dotnet run --file deploy.cs -- --demo 45
+az account set --subscription "<subscription-id>"
+RESOURCE_GROUP="rg-foundry-governed-iq-demo"
+mkdir -p .azure
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --resource-group "$RESOURCE_GROUP" --template-file infra/resources.bicep \
+  --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" searchLocation=westus2 \
+  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+```
+
+The standalone `deploy_lab.cs` helper is also available; it creates and records
+its own group in `.azure/lab-deployment.json` and refuses unrecorded or unowned
+groups and subscription/target changes. `--infra-only` deploys billable resources
+without running live gates; do not pre-create its group.
+
+## Local validation
+
+```bash
+az bicep build --file infra/main.bicep
+az bicep build --file infra/resources.bicep
+dotnet run --file test_demo.cs
+dotnet run --file test_azd.cs
 ```
 
 Offline transport checks cover Search API-version query parameters, JSON content
@@ -55,27 +94,15 @@ Blob bearer reads send an explicit service version; ARM Fabric capacity probes
 use the subscription in the configured project resource ID, not a fixed tenant's
 historical deployment.
 
-After confirming subscription, location, user permissions, and charges, deploy
-using the standalone ownership-checked helper. `--infra-only` still creates
-billable Azure resources; without it, the helper also runs live gates:
+## Run
+
+After confirming subscription, location, user permissions, and charges, run:
 
 ```bash
-dotnet run --file deploy_lab.cs -- --infra-only
 dotnet run --file demo.cs
 ```
 
-The standalone wrapper creates the group itself and records
-`.azure/lab-deployment.json`; existing groups must match both that record and its
-`managedBy`/`lab` ownership tags. It refuses unrecorded/unowned groups and
-subscription/target changes. `--infra-only` deploys without running live gates.
-Fresh default is the requested RG; a previously recorded owned target is retained.
-Equivalent tagged RG command (reference, **not a pre-create step for the wrapper**):
-
-```bash
-az group create --name rg-foundry-governed-iq-demo --location eastus2 --tags managedBy=foundry-lab-script lab=45-governed-iq SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-```
-
-`infra/main.bicep` requires `location` and `principalId` (**User** object ID from
+`infra/resources.bicep` requires `location` and `principalId` (**User** object ID from
 `az ad signed-in-user show --query id -o tsv`). Outputs: `endpoint`, `deployment`,
 `projectEndpoint`, `projectResourceId`, `embeddingDeployment`, `storageEndpoint`,
 `storageResourceId`, `containerResourceId`, `searchEndpoint`, `searchResourceId`,
@@ -131,50 +158,16 @@ Offline test doubles validate contracts only; they cannot establish live success
 `.azure/deployment.json`, `fabric-preflight.json`, `live-report.json` are ignored;
 no stored keys, tokens, OAuth secrets, or broad directory changes.
 
-## Deploy with azd
-
-The Fabric data-agent smoke test requires a separately provisioned Fabric
-capacity and an administrator-approved synthetic workspace and data agent.
-The two-real-user test also requires a second, separately signed-in Entra user
-with access configured as described above. These are manual prerequisites;
-azd does not create Fabric capacity, a second user, or their permissions. Until
-both are prepared, those portions of the lab remain blocked.
-
-Sign in with both Azure CLI and azd, then create an azd environment and provide
-the required deployment location and presenter object ID:
-
-```bash
-az login
-azd auth login
-azd env new demo
-azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-```
-
-`location` is required. `searchLocation` defaults to `westus2`; override it
-with `azd env set AZURE_SEARCH_LOCATION <region>` if needed. Set
-`AZURE_SUBSCRIPTION_ID` to a different subscription if needed, then run `azd up`
-to provision the subscription-scope wrapper and its resource group.
-The postprovision hook records deployment outputs in `.azure/deployment.json`.
-This deploys billable resources; review the cost and cleanup guidance above.
-
 ## Cleanup
 
 Basic Search continues billing when idle; stopping the app does not remove Search,
 Storage, the knowledge source or the persistent Fabric-tool agent. Confirm the
-actual group in `.azure/deployment.json` (a recorded/custom target can differ),
-then delete only this lab's dedicated group. For the azd environment named
-`demo`, use:
+actual group and subscription (a recorded/custom target can differ). Use
+`azd down --purge` for the azd environment, or set `RESOURCE_GROUP` to the
+dedicated manual or standalone-helper group and run:
 
 ```bash
-az group delete --name rg-foundry-governed-iq-demo --yes --no-wait
-```
-
-For the standalone `deploy_lab.cs` default, use:
-
-```bash
-az group delete --name rg-foundry-governed-iq-demo --yes --no-wait
+az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
 Azure RG deletion does **not** remove Fabric workspaces, semantic models, data
