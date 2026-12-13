@@ -176,15 +176,17 @@ may leave an index, and deleting indexes does **not** stop Search charges.
 
 Run `azd down --purge` for the azd path, or
 `az group delete --name "$RG" --yes` for the manual path, to stop resource charges.
-For the root-runner path, inspect this lab's `.azure/deployment.json` and delete
-its recorded `resourceGroup` in its recorded `subscription`:
+For the root-runner path, delete its group in the subscription ID printed by the
+runner. With the default prefix, the group is `rg-foundry-rag-fundamentals-demo`;
+substitute your prefix if you changed it:
 
 ```sh
-az group delete --name "<resourceGroup>" --subscription "<subscription>" --yes
+az group delete --name rg-foundry-rag-fundamentals-demo --subscription "<subscription-id>" --yes
 ```
 
-The azd postprovision hook also writes `.azure/deployment.json`; record the
-runner's target before using another deployment path that may overwrite it.
+Do not rely on `.azure/deployment.json` after a provisioning failure: it is
+written only after successful provisioning and may be missing or reflect an
+earlier deployment.
 
 ## Verified API references
 

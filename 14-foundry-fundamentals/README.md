@@ -24,24 +24,11 @@ az cognitiveservices model list --location eastus2 -o table
 az cognitiveservices usage list --location eastus2 -o table
 ```
 
-## Deploy
+## Restricted identity setup
 
-As a separate presenter-identity path, run the root runner without the
-restricted-identity exports (and do not perform the setup below for this path):
-
-```bash
-env -u WORKSHOP_INFERENCE_CLIENT_ID -u WORKSHOP_INFERENCE_TENANT_ID \
-  -u WORKSHOP_INFERENCE_CERTIFICATE_PATH dotnet run --file deploy.cs -- --demo 14
-```
-
-Run this command from the repository root. The runner grants the presenter
-access; inherited roles may prevent the permission-denied probe from succeeding.
-Use azd or manual Azure CLI below for the restricted-identity demonstration.
-
-### Restricted identity setup
-
-Run from this directory. Use a **dedicated** resource group and a fresh service
-principal without inherited inference rights. The certificate below lasts one
+For azd or manual deployment, run from this directory. The presenter-only root
+runner does not require this setup. Use a **dedicated** resource group and a fresh
+service principal without inherited inference rights. The certificate below lasts one
 day, has no password, and must remain private; `umask` restricts its local files.
 It authenticates to Microsoft Entra ID, not through an Azure OpenAI API key.
 Do not rerun certificate creation over an existing identity without cleaning up
@@ -68,6 +55,8 @@ export WORKSHOP_INFERENCE_CERTIFICATE_PATH="$PWD/.azure/lab14-inference.pem"
 PRINCIPAL_ID=$(az ad sp show --id "$WORKSHOP_INFERENCE_CLIENT_ID" --query id -o tsv)
 ```
 
+## Deploy
+
 ### azd (primary)
 
 Install the Azure Developer CLI and authenticate with `azd auth login`. Use the
@@ -86,6 +75,21 @@ set -a; eval "$(azd env get-values)"; set +a
 
 The resource group is `rg-foundry-foundry-fundamentals-<environment>`.
 The postprovision hook also records deployment details in `.azure/deployment.json`.
+
+### Root runner (presenter identity)
+
+As a separate presenter-identity path, run from the repository root without the
+restricted-identity exports:
+
+```bash
+env -u WORKSHOP_INFERENCE_CLIENT_ID -u WORKSHOP_INFERENCE_TENANT_ID \
+  -u WORKSHOP_INFERENCE_CERTIFICATE_PATH dotnet run --file deploy.cs -- --demo 14
+```
+
+The runner grants the presenter access; inherited roles may prevent the
+permission-denied probe from succeeding. Use azd or manual Azure CLI for the
+restricted-identity demonstration. The command removes the exports only for
+the runner process, not the current shell.
 
 ### Manual az (fallback)
 
@@ -215,15 +219,26 @@ network isolation, a retry framework, or a guarantee of answer quality.
 
 Deletes **both accounts**, project, deployments, and scoped role assignment.
 Deleting the resource group does **not** delete the tenant application/service
-principal or the local credential. After use, also delete that dedicated app
-(which deletes its service principal), then its named local credential files:
+principal or the local credential. If created, also delete that dedicated app
+(which deletes its service principal) and its named local credential files.
+
+For the azd path:
 
 ```bash
 azd down --purge
 ```
 
-Or, for the manual path, run `az group delete --name "$RG" --yes`. For either
-path, remove the identity and local credential separately:
+For the manual path, run `az group delete --name "$RG" --yes`. For the root
+runner with the default prefix, delete its group in the subscription printed by
+the runner (substitute your prefix if you changed it):
+
+```bash
+az group delete --name rg-foundry-foundry-fundamentals-demo --subscription "<subscription-id>" --yes
+```
+
+If you created the restricted identity, remove it and its local credential
+separately. Presenter-only runner users who skipped identity setup should skip
+these commands:
 
 ```bash
 az ad app delete --id "$WORKSHOP_INFERENCE_CLIENT_ID"
