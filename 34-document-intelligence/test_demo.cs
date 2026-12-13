@@ -9,6 +9,29 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 
+var wrapper = File.ReadAllText(Path.Combine("infra", "main.bicep"));
+var parameters = JsonNode.Parse(File.ReadAllText(Path.Combine("infra", "main.parameters.json")))!["parameters"]!;
+Check(wrapper.Contains("targetScope = 'subscription'") &&
+      wrapper.Contains("name: 'rg-foundry-34-document-intelligence-${environmentName}'") &&
+      wrapper.Contains("module lab 'resources.bicep'"), "azd subscription wrapper");
+Check((string?)parameters["functionLocation"]?["value"] == "${AZURE_FUNCTION_LOCATION=westus2}",
+    "azd Function location default");
+foreach (var output in new[]
+{
+    "AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint",
+    "AZURE_OPENAI_DEPLOYMENT string = lab.outputs.deployment",
+    "FOUNDRY_PROJECT_ENDPOINT string = lab.outputs.projectEndpoint",
+    "FOUNDRY_PROJECT_RESOURCE_ID string = lab.outputs.projectResourceId",
+    "WORKSHOP_FUNCTION_RESOURCE_ID string = lab.outputs.functionResourceId",
+    "WORKSHOP_TOOL_ENDPOINT string = lab.outputs.toolEndpoint",
+    "DOCUMENT_INTELLIGENCE_ENDPOINT string = lab.outputs.documentIntelligenceEndpoint"
+})
+    Check(wrapper.Contains("output " + output), "azd output " + output);
+var azdConfig = File.ReadAllText("azure.yaml");
+Check(azdConfig.Contains("postprovision:") &&
+      azdConfig.Contains("dotnet run --file ../tools/azd-hooks.cs -- postprovision"),
+    "azd deployment record hook");
+
 Check(InvoiceDemo.Expected.Count == 12, "twelve-document corpus");
 Check(Directory.GetFiles("samples", "*.pdf").Select(Path.GetFileNameWithoutExtension).Order()
     .SequenceEqual(InvoiceDemo.Expected.Select(p => p.Key).Order()), "PDF corpus matches manifest");
