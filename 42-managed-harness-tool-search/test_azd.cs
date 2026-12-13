@@ -5,7 +5,8 @@ using System.Text.Json;
 if (!File.Exists("azure.yaml"))
     throw new DirectoryNotFoundException("Run this file from 42-managed-harness-tool-search.");
 
-var start = new ProcessStartInfo("az") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd.exe" : "az") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+if (OperatingSystem.IsWindows()) { start.ArgumentList.Add("/c"); start.ArgumentList.Add("az"); }
 foreach (var value in new[] { "bicep", "build", "--file", "infra/main.bicep", "--stdout" }) start.ArgumentList.Add(value);
 using var process = Process.Start(start) ?? throw new InvalidOperationException("Unable to start Bicep.");
 var stdout = process.StandardOutput.ReadToEnd();
