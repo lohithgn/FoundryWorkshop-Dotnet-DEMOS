@@ -6,7 +6,7 @@ param principalId string
 param accountName string = ''
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-native-guardrails-${environmentName}'
+  name: 'rg-foundry-38-native-guardrails-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'

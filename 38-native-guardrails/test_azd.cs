@@ -33,7 +33,7 @@ foreach (var (name, value) in new Dictionary<string, string>
 })
     Assert(tags.GetProperty(name).GetString() == value, $"Incorrect {name} tag.");
 Assert(tags.GetProperty("azd-env-name").GetString()!.Contains("environmentName"), "Missing azd environment tag.");
-Assert(group.GetProperty("name").GetString()!.Contains("rg-foundry-native-guardrails-"), "Incorrect group name.");
+Assert(group.GetProperty("name").GetString()!.Contains("rg-foundry-38-native-guardrails-"), "Incorrect group name.");
 
 var module = resources.Single(r => r.GetProperty("type").GetString() == "Microsoft.Resources/deployments");
 var moduleParams = module.GetProperty("properties").GetProperty("parameters");
