@@ -5,7 +5,7 @@ param location string
 param principalId string
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-conversation-state-${environmentName}'
+  name: 'rg-foundry-19-conversation-state-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
