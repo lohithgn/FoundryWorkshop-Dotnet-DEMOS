@@ -99,6 +99,32 @@ deletion support.
 
 ## Deploy and run
 
+### Deploy with azd
+
+From this folder, with the Azure Developer CLI, Azure CLI and .NET 10 SDK
+installed:
+
+```bash
+azd auth login
+az login
+azd env new <environment-name>
+azd up
+```
+
+Select a subscription and location when prompted. The post-provision hook
+writes `.azure/deployment.json` for the shared lab tooling. Export the outputs
+for the demo, which uses Azure CLI authentication:
+
+```bash
+export FOUNDRY_PROJECT_ENDPOINT="$(azd env get-value FOUNDRY_PROJECT_ENDPOINT)"
+export AZURE_OPENAI_DEPLOYMENT="$(azd env get-value AZURE_OPENAI_DEPLOYMENT)"
+dotnet run --file demo.cs --framework net10.0
+```
+
+To delete the resources when finished, run `azd down` from this folder.
+
+### Shared runner or manual deployment
+
 From the repository root, the shared runner deploys and runs this lab:
 
 ```bash
@@ -120,7 +146,7 @@ LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --name lab30 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.deployment.value -o tsv)
@@ -210,6 +236,8 @@ From this folder:
 dotnet run --file test_demo.cs --framework net10.0
 az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
 Tests exercise production REST request and response/tool/citation shapes at mocked network
