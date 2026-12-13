@@ -33,6 +33,24 @@ dotnet build demo.cs --no-restore
 dotnet run --file demo.cs --no-build
 ```
 
+## Deploy with azd
+
+From this lab directory, authenticate and create an azd environment. Set the
+presenter's signed-in Entra object ID for the role assignment, then provision
+the resources:
+
+```bash
+azd auth login
+az login
+azd env new resilience-cost
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+```
+
+The deployment uses `AZURE_ENV_NAME` for the resource-group name and the two
+`AZURE_OPENAI_*` outputs consumed by the demo.
+
 The C# REST client has no automatic retries, so every retry counts against the visible
 application budget. Defaults: six model attempts, four tool attempts, at most
 three attempts per operation, two inference workers, 20-second per-call timeout,
