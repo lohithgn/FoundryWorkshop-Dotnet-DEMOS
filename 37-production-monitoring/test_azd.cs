@@ -22,9 +22,9 @@ var resourceOutputs = Regex.Matches(resources, @"(?m)^output (\w+) string =")
     .Select(match => match.Groups[1].Value).ToHashSet();
 if (!resourceOutputs.SetEquals(outputs.Values)) throw new Exception("Resource outputs do not match azd output mappings.");
 foreach (var (name, output) in outputs)
-    if (!wrapper.Contains($"output {name} string = lab.outputs.{output}\n"))
+    if (!Regex.IsMatch(wrapper, $@"(?m)^output {name} string = lab\.outputs\.{output}\r?$"))
         throw new Exception($"Missing azd output mapping for {output}.");
-if (!wrapper.Contains("output AZURE_RESOURCE_GROUP string = group.name\n"))
+if (!Regex.IsMatch(wrapper, @"(?m)^output AZURE_RESOURCE_GROUP string = group\.name\r?$"))
     throw new Exception("Missing resource group output.");
 
 using var parameters = JsonDocument.Parse(File.ReadAllText(Path.Combine(lab, "infra", "main.parameters.json")));

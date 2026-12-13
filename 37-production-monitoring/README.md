@@ -60,11 +60,14 @@ dotnet restore demo.cs
 dotnet restore deploy_lab.cs
 dotnet restore ui.cs
 dotnet restore test_demo.cs
+dotnet restore test_azd.cs
 dotnet build demo.cs --no-restore
 dotnet build deploy_lab.cs --no-restore
 dotnet build ui.cs --no-restore
 dotnet build test_demo.cs --no-restore
+dotnet build test_azd.cs --no-restore
 dotnet run --file test_demo.cs --no-restore
+dotnet run --file test_azd.cs --no-restore
 dotnet run --file demo.cs -- --help
 dotnet run --file deploy_lab.cs -- --help
 dotnet run --file ui.cs -- --help
