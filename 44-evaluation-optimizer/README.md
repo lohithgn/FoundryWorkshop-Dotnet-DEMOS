@@ -27,13 +27,33 @@ To deploy, test and run the lab through the shared runner, from the repository r
 dotnet run --file deploy.cs -- --demo 44 --location eastus2
 ```
 
+The shared runner requires the azd migration update to support this lab's
+`infra/resources.bicep` layout.
+
+### Deploy with azd
+
+From this lab directory, sign in with `azd auth login`, then run:
+
+```bash
+azd up
+dotnet run --file demo.cs
+```
+
+Choose the subscription and `eastus2` when prompted. The postprovision hook
+uses the shared `tools/azd-hooks.cs` to write `.azure/deployment.json` and runs
+the native service preflight; it requires the shared azd migration tools.
+Set optional parameters with `azd env set`, for example
+`azd env set AZURE_OPTIMIZATION_DEPLOYMENT_NAME gpt-5`. The generated account
+name remains resource-group-specific unless `AZURE_ACCOUNT_NAME` is set.
+Use `azd down` to remove the azd-managed resource group when finished.
+
 To deploy manually instead, from this lab directory:
 
 ```bash
 az account set --subscription "<subscription-id>"
 mkdir -p .azure
 az group create --name rg-foundry-evaluation-optimizer-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --resource-group rg-foundry-evaluation-optimizer-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
+az deployment group create --resource-group rg-foundry-evaluation-optimizer-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
 dotnet run --file demo.cs -- --preflight
 dotnet run --file demo.cs
