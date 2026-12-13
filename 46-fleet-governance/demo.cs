@@ -152,7 +152,7 @@ static void ValidateGroup(string group)
 {
     if (!Regex.IsMatch(group, @"\A[a-zA-Z0-9_-]{1,90}\z")
         || !(group.EndsWith("-fleet-governance-demo", StringComparison.Ordinal)
-            || Regex.IsMatch(group, @"\Arg-foundry-46-fleet-governance-[a-zA-Z0-9_-]+\z")))
+            || Regex.IsMatch(group, @"\Arg-foundry-fleet-governance-[a-zA-Z0-9_-]+\z")))
         throw new ArgumentException("Only a recorded synthetic fleet resource group may be mutated.");
 }
 
@@ -528,11 +528,11 @@ async Task OfflineTests()
         || !query.Contains(run, StringComparison.Ordinal)) throw new InvalidDataException("Telemetry query contract missing correlation keys.");
     ExpectFailure(() => TelemetryQuery("\"; union business_content"), "Guid");
     ExpectFailure(() => Configuration(Path.Combine(lab, ".missing-state")), "Missing deployment outputs");
-    ValidateGroup("rg-foundry-46-fleet-governance-dev");
+    ValidateGroup("rg-foundry-fleet-governance-dev");
     ValidateGroup("rg-foundry-fleet-governance-demo");
-    ExpectFailure(() => ValidateGroup("rg-foundry-46-fleet-governance-"), "resource group");
+    ExpectFailure(() => ValidateGroup("rg-foundry-fleet-governance-"), "resource group");
     ExpectFailure(() => ValidateGroup("rg-shared-resources"), "resource group");
-    ExpectFailure(() => ValidateGroup("rg-foundry-46-fleet-governance-dev\n"), "resource group");
+    ExpectFailure(() => ValidateGroup("rg-foundry-fleet-governance-dev\n"), "resource group");
     var bicep = File.ReadAllText(Path.Combine(lab, "infra", "resources.bicep"));
     if (!bicep.Contains(PolicyDefinition, StringComparison.Ordinal) || !bicep.Contains("effect: { value: 'Audit' }", StringComparison.Ordinal)
         || bicep.Contains("effect: { value: 'Deny' }", StringComparison.Ordinal))

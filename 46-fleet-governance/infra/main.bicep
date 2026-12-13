@@ -7,7 +7,7 @@ param accountName string = ''
 param deploymentName string = 'gpt-5.4-mini'
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-46-fleet-governance-${environmentName}'
+  name: 'rg-foundry-fleet-governance-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'

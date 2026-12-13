@@ -44,7 +44,7 @@ azd up
 
 `AZURE_LOCATION` is required. `AZURE_ACCOUNT_NAME` can optionally override the
 generated account name; `AZURE_DEPLOYMENT_NAME` defaults to `gpt-5.4-mini`.
-Provisioning creates `rg-foundry-46-fleet-governance-<environment-name>` and
+Provisioning creates `rg-foundry-fleet-governance-<environment-name>` and
 the postprovision hook writes `.azure/deployment.json` for the demo. Run
 `dotnet run --file demo.cs -- --timeout 600` from this directory. The hook
 requires the shared `tools/azd-hooks.cs` from the azd pilot. If needed, use
