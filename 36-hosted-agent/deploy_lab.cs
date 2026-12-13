@@ -76,7 +76,10 @@ static class HostedDeploy
         if (principal.Length == 0) principal = await Run(["ad", "signed-in-user", "show", "--query", "id", "-o", "tsv"]);
         if (principal.Length == 0) throw new InvalidOperationException("Provide --principal-id or sign in as an identifiable user.");
         if (!options.ContainsKey("--infra-only")) await RunDotnet("run", "--file", "test_demo.cs");
-        var template = Path.Combine(lab, "infra", "main.bicep");
+        // infra/resources.bicep is the resource-group template; infra/main.bicep is the azd subscription wrapper.
+        var template = File.Exists(Path.Combine(lab, "infra", "resources.bicep"))
+            ? Path.Combine(lab, "infra", "resources.bicep")
+            : Path.Combine(lab, "infra", "main.bicep");
         using var compiled = System.Text.Json.JsonDocument.Parse(await Run("bicep", "build", "--file", template, "--stdout"));
         var providers = compiled.RootElement.GetProperty("resources").EnumerateArray()
             .Select(resource => resource.GetProperty("type").GetString()!.Split('/')[0])
