@@ -1,21 +1,42 @@
 # 19 — Conversation state, context limits and memory boundaries
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
-> app below. Any Python-era evidence in this README is historical and does not validate
-> the .NET port.
-
 A real Foundry model tutors two **logical application users**. SQLite is the supported
 durable application-state mechanism: Chat Completions itself is stateless, so the app
 must explicitly send history on each request. This is a local single-process teaching
 application, not an authenticated web service.
 
-## Prerequisites and standalone deployment
+## Prerequisites
 
 .NET 10 SDK, Azure CLI/Bicep and `az login` as a user. The deployer needs permission
 to create Cognitive Services resources and role assignments (Contributor plus User
 Access Administrator is one option). Register `Microsoft.CognitiveServices` if needed.
 The region must support `gpt-4.1-mini` version `2025-04-14`, GlobalStandard capacity 10,
 with sufficient quota. Pricing and model regional availability can change.
+
+## Deploy
+
+### azd (primary)
+
+Install the Azure Developer CLI, .NET 10 SDK and Azure CLI, then sign in with
+`azd auth login` and `az login`. From this directory:
+
+```sh
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Choose a location supporting the model and quota described above. The
+postprovision hook writes `.azure/deployment.json` for the workshop runner.
+The resource group is `rg-foundry-conversation-state-<environment-name>`.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 19` to use the root runner.
+
+### Manual az (fallback)
 
 From this directory:
 
@@ -33,14 +54,6 @@ az deployment group create --resource-group "$RG" --name lab19 \
   --query properties.outputs -o json > .azure/outputs.json
 export AZURE_OPENAI_ENDPOINT=$(jq -r '.endpoint.value' .azure/outputs.json)
 export AZURE_OPENAI_DEPLOYMENT=$(jq -r '.deployment.value' .azure/outputs.json)
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
-# Live model calls (not part of offline validation):
-dotnet run --file demo.cs
 ```
 
 Bicep disables local auth and grants Foundry User (role ID
@@ -51,23 +64,10 @@ If inference returns 403, confirm the principal and allow time for RBAC propagat
 `/openai/v1/`. The `deployment` output matches the root deploy runner contract.
 No project endpoint, Search service, or server-side conversation API is required.
 
-## Deploy with azd
-
-Install the Azure Developer CLI, .NET 10 SDK and Azure CLI, then sign in with
-`azd auth login` and `az login`. From this directory:
-
-```sh
-azd env new <environment-name>
-azd up
-eval "$(azd env get-values)"
-dotnet run --file demo.cs
-```
-
-Choose a location supporting the model and quota described above. The
-postprovision hook writes `.azure/deployment.json` for the workshop runner.
-Use `azd down` to remove the deployed resources when finished.
-
 ## Default demonstration
+
+Run `dotnet run --file demo.cs` after deployment (live model calls are not part
+of offline validation).
 
 The default command is noninteractive and makes real model turns. It:
 
@@ -134,18 +134,15 @@ No cloud access or installed SDKs are required.
 
 ```sh
 dotnet run --file test_demo.cs
-mkdir -p .azure
-az bicep build --file infra/main.bicep --stdout > .azure/template.json
-az bicep build --file infra/resources.bicep --stdout > .azure/resources.json
-az bicep lint --file infra/main.bicep
-az bicep lint --file infra/resources.bicep
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 ```
 
 Tests cover persistence, scoped read/reset/delete, SQL parameterization, whole-pair
 budget truncation, UTF-8 cost, oversize rejection and a failed model response leaving
 state unchanged. Model behavior and Azure reachability require the live run.
 
-## Costs and cleanup
+## Costs
 
 Only a pay-per-token GlobalStandard model deployment is created: no Search, provisioned
 throughput or hosted agent compute. The default lesson makes nine short chat calls;
@@ -154,13 +151,17 @@ Use the Azure pricing calculator. SQLite has local storage only.
 The Azure endpoint is public; GlobalStandard processing can leave the account
 region. Logical Alice/Bob scopes do not alter the Azure billing/authentication identity.
 
+## Cleanup
+
+Use `azd down --purge` for the azd environment, or delete the manual resource group:
+
 ```sh
-dotnet run --file demo.cs -- --action delete --user alice --conversation lesson
-az group delete --name "$RG" --yes --no-wait
-rm -rf .state .azure
+az group delete --name "$RG" --yes
 ```
 
-Delete only this lab's dedicated group. Local `rm` is not secure erasure.
+Delete only this lab's dedicated group. To remove local state, run
+`dotnet run --file demo.cs -- --action delete --user alice --conversation lesson`
+and remove `.state` and `.azure` if no longer needed. Local deletion is not secure erasure.
 
 ## API reference
 

@@ -211,7 +211,9 @@ PIM activation is performed by the offline tests. When done, deactivate the PIM 
 through the portal (or let its approved duration expire), and have an authorized
 administrator remove only the dedicated account you created.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 Install the Azure Developer CLI and .NET 10 SDK, then complete the two-user
 setup in [Tenant prerequisites](#tenant-prerequisites-complete-before-the-live-runner).
@@ -220,7 +222,12 @@ From this directory, run:
 ```sh
 azd auth login
 azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 The preprovision hook runs the real-user preflight before creating resources;
@@ -228,12 +235,17 @@ The preprovision hook runs the real-user preflight before creating resources;
 defaults to the chosen `AZURE_LOCATION`; optionally set a different region with
 `azd env set AZURE_SEARCH_LOCATION westus2` before `azd up`. After provisioning,
 run `dotnet run --file demo.cs` with the environment outputs loaded (for example,
-`eval "$(azd env get-values)"` in a POSIX shell). Use `azd down` to remove resources.
-The postprovision hook requires the shared `tools/azd-hooks.cs` from the azd pilot.
+the POSIX shell commands above). The resource group is
+`rg-foundry-permission-aware-retrieval-<environment-name>`.
 
-## Standalone deploy/run
+From the repository root, run `dotnet run --file deploy.cs -- --demo 21` to use the root runner.
 
-Use the following C# flow after creating the Azure resources:
+### Manual az (fallback)
+
+Run `DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight`
+before provisioning. It authenticates both real users and checks the optional group
+without provisioning anything or calling Search/model inference. Missing two-user
+setup produces an explicit preflight error, never a fake access proof.
 
 ```sh
 export RG=rg-lab21
@@ -248,13 +260,11 @@ az deployment group create --resource-group "$RG" --name lab21 \
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.deployment.value -o tsv)
 export AZURE_SEARCH_ENDPOINT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.searchEndpoint.value -o tsv)
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
 ```
 
-Run `DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight` **before
-deployment** for the primary runner. It authenticates both real users and checks the
-optional group without provisioning anything or calling Search/model inference.
-Missing two-user setup produces an explicit preflight error, never a fake access proof.
+To select a separate Search region, add `searchLocation=westus2` to the manual
+deployment parameters.
+
 These outputs match root `deploy.cs`; it must inherit `AZURE_TENANT_ID` and
 `SECOND_AZURE_CONFIG_DIR` and invoke this preflight before provisioning this lab.
 No project endpoint is needed.
@@ -264,6 +274,11 @@ The Bicep roles are Foundry User (role ID
 Search Service Contributor and
 Search Index Data Contributor for the backend presenter only. Local API-key auth is
 disabled. If 403 occurs, check identity/roles and wait for role-assignment propagation.
+
+## Run
+
+Run `DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore`
+after deployment.
 
 Default restricted access uses the **first Graph-authenticated user's object ID**,
 namespaced by tenant. For a group ACL demonstration, optionally set:
@@ -319,11 +334,8 @@ credential and the caller's effective document access are deliberately separate.
 
 ```sh
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
-mkdir -p .azure
-az bicep build --file infra/main.bicep --stdout > .azure/template.json
-az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > .azure/resources.json
-az bicep lint --file infra/resources.bicep
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 ```
 
 The C# offline test uses explicitly synthetic
@@ -343,7 +355,7 @@ module, credentials, or network access required):
 pwsh -NoProfile -File ./test_identity_setup.ps1
 ```
 
-## Costs and cleanup
+## Costs
 
 Basic Search bills continuously for one replica/partition even with an empty index.
 One run makes six short chat requests. The model is pay-per-token GlobalStandard;
@@ -359,8 +371,12 @@ process outside the account region) are workshop defaults, not a residency desig
 The app removes its unique index, but interrupted runs may leave one. Index deletion
 does not stop Search service costs: delete this lab's dedicated resource group.
 
+## Cleanup
+
+Use `azd down --purge` for the azd environment, or delete the manual resource group:
+
 ```sh
-az group delete --name "$RG" --yes --no-wait
+az group delete --name "$RG" --yes
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az logout
 rm -rf .identity-b .azure
 unset SECOND_AZURE_CONFIG_DIR RESTRICTED_GROUP_ID

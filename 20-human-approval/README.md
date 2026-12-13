@@ -1,28 +1,37 @@
 # Human approval before a tool action
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
-> app below. Any Python-era evidence in this README is historical and does not validate
-> the .NET port.
-
 A Foundry model proposes a **synthetic** workshop booking through function
 calling. The application, not the model, validates the proposal and owns the
 execution gate. Nothing is booked by the default command.
 
-## Deploy with azd
+## Prerequisites
+
+Requires the .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
+creation/role-assignment rights, and `gpt-4.1-mini` quota in a supported region.
+Register `Microsoft.CognitiveServices`:
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+az provider register --namespace Microsoft.CognitiveServices --wait
+```
+
+## Deploy
+
+### azd (primary)
 
 From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
 ```bash
 az login
 azd auth login
-azd env new demo
+azd env new <environment-name>
 azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
-dotnet run --file demo.cs
-azd down --purge
 ```
 
 In PowerShell, set the principal with
@@ -37,23 +46,15 @@ rerun after propagation. The subscription-scope `infra/main.bicep` wrapper
 creates the resource group and calls the unchanged `infra/resources.bicep`.
 Override the model deployment name with `AZURE_DEPLOYMENT_NAME` (default
 `gpt-4.1-mini`). Use a separate environment name if another deployment already
-owns `rg-foundry-human-approval-demo`; don't mix lifecycle tools on one group.
-`azd down --purge` deletes this environment's resources.
+owns `rg-foundry-human-approval-<environment-name>`; don't mix lifecycle tools on one group.
 
-Register `Microsoft.CognitiveServices` and use a supported region with
-`gpt-4.1-mini` quota. Deployment requires resource creation and role-assignment
-rights.
+From the repository root, run `dotnet run --file deploy.cs -- --demo 20` to use the root runner.
 
-## Deploy
+### Manual az (fallback)
 
-Requires the .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
-creation/role-assignment rights, and `gpt-4.1-mini` quota in a supported region.
 From this directory:
 
 ```bash
-az login
-az account set --subscription "<subscription-id>"
-az provider register --namespace Microsoft.CognitiveServices --wait
 RG=rg-foundry-human-approval-demo
 az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create -g "$RG" -n demo --template-file infra/resources.bicep \
@@ -62,12 +63,14 @@ export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.endpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.deployment.value -o tsv)"
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
+```
+
+To override the model deployment name in this path, add
+`deploymentName=<name>` to the manual deployment parameters.
+
+## Run
+
+```bash
 # Live model proposal only; no booking is created by this command:
 dotnet run --file demo.cs
 ```
@@ -95,8 +98,8 @@ unexpected operations, and mismatched arguments still fail before any action.
 
 ```bash
 dotnet run --file test_demo.cs
+az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
 ```
 
 This is a local single-machine approval UI, not a production authorization
@@ -106,7 +109,7 @@ only from an SDK-acquired token, not arbitrary client-submitted JWTs. Production
 needs server-side token validation, durable audit, and business-specific roles.
 No real reservations/payments or external side effects exist.
 
-## Costs and cleanup
+## Costs
 
 Model inference is billed; SQLite is local. Public endpoints and keyless Entra
 authentication keep the workshop small. A 403 can mean RBAC propagation or
@@ -115,8 +118,12 @@ The template grants the presenter Cognitive Services OpenAI User and deploys
 GPT-4.1-mini `2025-04-14`, GlobalStandard capacity 10 in East US 2 by default.
 GlobalStandard processing may leave the account region; use synthetic input only.
 
+## Cleanup
+
+Use `azd down --purge` for the azd environment, or delete the manual resource group:
+
 ```bash
-az group delete -n "$RG" --yes
+az group delete --name "$RG" --yes
 ```
 
 Delete this lab's `.azure/bookings.db` explicitly when finished with its
