@@ -10,6 +10,43 @@ runs the model inference. This is not a portal-authored or hosted workflow.
 
 > **Migration status:** .NET 10 file-based C# is the lab workflow.
 
+## Deploy with azd
+
+From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+The preprovision hook runs the lab's offline tests. `infra/main.bicep` is a
+subscription-scope wrapper around the unchanged `infra/resources.bicep`.
+Overrides are `AZURE_PROJECT_NAME` (default `workflow-demo`),
+`AZURE_DEPLOYMENT_NAME` and `AZURE_MODEL_NAME` (both `gpt-4.1-mini`), and
+`AZURE_MODEL_VERSION` (`2025-04-14`). Account name and capacity retain their
+resource template defaults. Use a user principal with resource creation and role
+assignment permissions, register `Microsoft.CognitiveServices`, and ensure model
+quota is available in the chosen region.
+
+`azd up` provisions only unless `azd env set RUN_LIVE_DEMO true` opts into one
+live demo run. There are no automatic DNS/RBAC retries; rerun after propagation.
+Use a different environment if the classic flow already owns
+`rg-foundry-workflow-agent-demo`; do not mix lifecycle tools on one group.
+`azd down --purge` deletes this environment's resources.
+
 ## Infrastructure and prerequisites
 
 The standalone Bicep template creates a Foundry account, project, `gpt-4.1-mini`
@@ -47,7 +84,7 @@ RESOURCE_GROUP="rg-foundry-workflow-agent-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" \
-  --name workflow-agent-demo --template-file infra/main.bicep \
+  --name workflow-agent-demo --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show \
@@ -87,8 +124,8 @@ sent, or published. The workflow and agents exist only in the local process.
 ## Validate and troubleshoot
 
 ```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
