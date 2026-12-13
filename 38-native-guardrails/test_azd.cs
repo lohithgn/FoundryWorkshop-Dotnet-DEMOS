@@ -5,7 +5,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-var start = new ProcessStartInfo("az") { RedirectStandardOutput = true, UseShellExecute = false };
+var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd.exe" : "az") { RedirectStandardOutput = true, UseShellExecute = false };
+if (OperatingSystem.IsWindows()) { start.ArgumentList.Add("/c"); start.ArgumentList.Add("az"); }
 foreach (var arg in new[] { "bicep", "build", "--file", "infra/main.bicep", "--stdout" })
     start.ArgumentList.Add(arg);
 using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start az.");
