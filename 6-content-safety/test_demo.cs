@@ -10,7 +10,8 @@ var checks = new (string Name, Func<Task> Run)[]
     ("requests full four-level category analysis", TestRequest),
     ("missing categories and invalid severities fail closed", TestInvalidResults),
     ("service errors propagate", TestServiceErrors),
-    ("input validation fails before Azure authentication", TestCli)
+    ("input validation fails before Azure authentication", TestCli),
+    ("azd wrapper and lab deployment use the resource template", TestInfrastructure)
 };
 var failures = new List<string>();
 foreach (var (name, run) in checks)
@@ -85,6 +86,26 @@ static Task TestCli()
     var threshold = RunApp("--endpoint", "https://example", "--threshold", "3");
     True(threshold.ExitCode != 0);
     Contains("threshold must be 2, 4, or 6", threshold.Output);
+    return Task.CompletedTask;
+}
+
+static Task TestInfrastructure()
+{
+    var lab = Path.Combine(Environment.CurrentDirectory, "6-content-safety");
+    if (!File.Exists(Path.Combine(lab, "demo.cs"))) lab = Environment.CurrentDirectory;
+    var wrapper = File.ReadAllText(Path.Combine(lab, "infra", "main.bicep"));
+    var resources = File.ReadAllText(Path.Combine(lab, "infra", "resources.bicep"));
+    var deploy = File.ReadAllText(Path.Combine(lab, "deploy_lab.cs"));
+    var parameters = JsonNode.Parse(File.ReadAllText(Path.Combine(lab, "infra", "main.parameters.json")))!["parameters"]!;
+    Contains("targetScope = 'subscription'", wrapper);
+    Contains("module lab 'resources.bicep'", wrapper);
+    Contains("output AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint", wrapper);
+    Contains("targetScope = 'resourceGroup'", resources);
+    Contains("infra/resources.bicep", deploy);
+    True(!deploy.Contains("infra/main.bicep", StringComparison.Ordinal));
+    Equal("${AZURE_ENV_NAME}", parameters["environmentName"]!["value"]!.ToString());
+    Equal("${AZURE_LOCATION}", parameters["location"]!["value"]!.ToString());
+    Equal("${AZURE_PRINCIPAL_ID}", parameters["principalId"]!["value"]!.ToString());
     return Task.CompletedTask;
 }
 
