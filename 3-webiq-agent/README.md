@@ -38,6 +38,29 @@ processing are intentional workshop simplifications.
 
 ## Deploy
 
+### Deploy with azd
+
+Install the Azure Developer CLI and .NET 10 SDK, sign in with `azd auth login`,
+and select a subscription with permission to create resources and assign roles.
+From this folder:
+
+```bash
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd up
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
+
+`azd up` creates billable resources. Set optional `AZURE_PROJECT_NAME`,
+`AZURE_DEPLOYMENT_NAME`, `AZURE_MODEL_NAME`, `AZURE_MODEL_VERSION`, or
+`AZURE_CAPACITY` with `azd env set` before provisioning to override the
+defaults. `AZURE_ACCOUNT_NAME` can override the generated account name.
+Run `azd down` to remove the azd environment's resources. The post-provision
+hook requires the shared `tools/azd-hooks.cs` from the azd migration pilot.
+
+### Deploy with the lab script or Azure CLI
+
 From this folder in Bash/Zsh:
 
 The lab-local .NET deploy helper is an alternative to the manual steps below. It
@@ -62,7 +85,7 @@ RESOURCE_GROUP="rg-foundry-webiq-agent-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" \
-  --name webiq-agent-demo --template-file infra/main.bicep \
+  --name webiq-agent-demo --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show \
@@ -94,8 +117,9 @@ upgrade an existing `gpt-4.1-mini` deployment. Refresh the environment variables
 from the deployment outputs afterward, especially if a previous session set
 `AZURE_OPENAI_DEPLOYMENT` to the old name.
 From the repository root, `dotnet run --file deploy.cs -- --demo 3` deploys and executes this
-lab. The [root runner](../README.md) selects all discovered labs if `--demo` is
-omitted; it is not limited to the original four demos.
+lab once the azd migration pilot's root runner support for `resources.bicep` is
+available. The [root runner](../README.md) selects all discovered labs if `--demo`
+is omitted; it is not limited to the original four demos.
 
 ### Presenter talk track
 
@@ -127,6 +151,8 @@ Neither run substitutes a made-up answer on failure.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
