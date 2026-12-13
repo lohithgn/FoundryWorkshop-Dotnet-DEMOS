@@ -10,7 +10,7 @@ using its REST API pattern with a much smaller, synthetic dataset. The three
 documents are included directly in the script, so no downloads are needed.
 It uses the real managed knowledge-base API, **not a local RAG imitation**.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> .NET 10 file-based C# is the lab workflow. Python-era
 > evidence below is historical and does not validate the .NET port; no .NET live
 > Azure validation is claimed.
 
@@ -19,7 +19,6 @@ Restore and build each .NET 10 file app from this folder:
 ```bash
 dotnet restore demo.cs && dotnet build demo.cs
 dotnet restore deploy_lab.cs && dotnet build deploy_lab.cs
-dotnet restore cleanup.cs && dotnet build cleanup.cs
 dotnet restore test_demo.cs && dotnet build test_demo.cs
 ```
 
@@ -50,31 +49,30 @@ and `gpt-4.1-mini` quota. The template deploys:
 - Foundry User (role ID `53ca6127-db72-4b80-b1b0-d745d6d5456d`,
   formerly Azure AI User) on the project for the presenter.
 
-### Deploy with azd
+### azd (primary)
 
 From this folder, use the Azure Developer CLI and .NET 10 SDK:
-The shared `tools/azd-hooks.cs` from the azd pilot is required for the
-postprovision hook.
 
 ```bash
+az login
 azd auth login
-azd init
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "<user-object-id>"
 # Optional: Search defaults to westus2 independently of AZURE_LOCATION.
 azd env set AZURE_SEARCH_LOCATION westus2
 azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-The template assigns User roles to `AZURE_PRINCIPAL_ID`. After provisioning,
-load the azd outputs before running the demo:
+The template assigns User roles to `AZURE_PRINCIPAL_ID`. The resource group is
+`rg-foundry-foundry-iq-<environment-name>`.
 
-```bash
-eval "$(azd env get-values)"
-dotnet run --file demo.cs --
-```
+From the repository root, run `dotnet run --file deploy.cs -- --demo 11`.
 
-Use `azd down` to remove the azd-managed resource group when finished. The
-standalone `cleanup.cs` only handles deployments recorded by `deploy_lab.cs`.
+### Manual az (fallback)
 
 Run from this folder in Bash/Zsh:
 
@@ -135,16 +133,9 @@ choose another supported Search region if Azure rejects provisioning.
 An existing Search service cannot be moved to a different region in place:
 use a new dedicated resource group when changing its region.
 
-Once the shared azd pilot's `resources.bicep` support is available, the root
-runner supports the same override:
-
-```bash
-dotnet run --file deploy.cs -- --demo 11 --location eastus2 --search-location westus2
-```
-
-Run that command from the repository root. The lab-specific .NET runner
-also uses the template's West US 2 Search default; its `--location` changes
-the Foundry/resource-group region, not Search.
+For the root runner, `--search-location` overrides the Search region. The
+lab-specific .NET runner also uses the template's West US 2 Search default; its
+`--location` changes the Foundry/resource-group region, not Search.
 
 ## Run and present
 
@@ -161,10 +152,6 @@ The standalone .NET lifecycle entry points are:
 dotnet restore deploy_lab.cs
 dotnet build deploy_lab.cs
 dotnet run --file deploy_lab.cs -- --location eastus2
-dotnet restore cleanup.cs
-dotnet build cleanup.cs
-# Destructive; only with separate authorization:
-dotnet run --file cleanup.cs --
 ```
 
 1. Show the three fact sheets and the index -> knowledge source -> knowledge base
@@ -208,40 +195,37 @@ knowledge-base API or missing model access. Separating regions fixed this
 deployment; it does not reserve capacity for future workshop deployments.
 This historical run does not verify the new project-enabled template.
 
-## Validate and clean up
+## Local validation
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
+dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
 ```
 
 Offline tests check account/project identities, project RBAC and endpoint
 outputs, account -> project -> model dependencies, independent Search region,
 and that displaying a project does not redirect retrieval away from Search.
 
-Use the following offline harness and safe smoke paths:
-
-```bash
-dotnet restore test_demo.cs
-dotnet build test_demo.cs
-dotnet run --file test_demo.cs
-dotnet run --file test_deploy_lab.cs
-dotnet run --file demo.cs -- --help
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file cleanup.cs -- --help
-```
-
 The 2026-10-26 live-verification record above predates this .NET implementation;
 it is historical Python evidence, not live validation of the .NET app or the
 project-enabled template. No live Azure validation is claimed for this migration.
+
+## Costs and troubleshooting
 
 **Basic Search has ongoing charges while provisioned**, even with no queries.
 Agentic retrieval and planning/answer synthesis can also incur usage charges;
 the semantic free allowance is limited. For 403, allow both presenter and search
 identity RBAC to propagate. For 404/API-version errors, verify preview availability
 and endpoint names; don't replace the managed pipeline with local search.
+
+## Cleanup
+
+Use `azd down --purge` for the azd environment, or
+`az group delete --name "$RESOURCE_GROUP" --yes` for the manual group.
 
 - [Learn quickstart and source sample links](https://learn.microsoft.com/azure/search/search-get-started-agentic-retrieval)
 - [Foundry IQ overview](https://learn.microsoft.com/azure/foundry/agents/concepts/what-is-foundry-iq)
