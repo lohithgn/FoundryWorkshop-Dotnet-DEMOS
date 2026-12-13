@@ -19,6 +19,34 @@ The C# sources use `#:include`, supported by .NET 10 SDK 10.0.300 and later.
 "Magentic" is the framework's manager-driven pattern, not a typo for
 "magnetic." No web research, tools, hosted agent deployment, database, or UI.
 
+## Deploy with azd
+
+From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+azd down --purge
+```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+The postprovision hook requires the shared `tools/azd-hooks.cs` from the azd
+pilot. `azd up` provisions only unless `RUN_LIVE_DEMO` is set to `true`.
+The resource group is `rg-foundry-13-agent-orchestrations-<environment>`.
+Do not mix azd and the saved lifecycle tools for the same resource group.
+`azd down --purge` deletes the azd environment's resources.
+
 ## .NET 10 file-based apps
 
 Run these commands from this folder. No project file, NuGet package, or live
@@ -102,7 +130,7 @@ az group create --name "$RESOURCE_GROUP" --location eastus2 \
   --tags managedBy=foundry-lab-script lab=13-agent-orchestrations \
   SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create -g "$RESOURCE_GROUP" -n agent-orchestrations-demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 accountName="$ACCOUNT_NAME"
 ```
 
@@ -195,7 +223,7 @@ ACCOUNT_NAME="<accountName-from-prepare-output>"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags managedBy=foundry-lab-script lab=13-agent-orchestrations SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create -g "$RESOURCE_GROUP" -n demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 accountName="$ACCOUNT_NAME"
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" -n demo \
   --query properties.outputs.projectEndpoint.value -o tsv)"
@@ -250,6 +278,8 @@ All four can take longer than one short presentation slot; pick one at a time.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet run --file test_demo.cs
 dotnet run --file test_deploy_lab.cs
 dotnet run --file cleanup.cs
