@@ -12,7 +12,7 @@ param modelVersion string = '2025-08-07'
 param capacity int = 10
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-3-webiq-agent-${environmentName}'
+  name: 'rg-foundry-webiq-agent-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
