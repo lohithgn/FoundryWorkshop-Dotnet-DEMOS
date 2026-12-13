@@ -9,7 +9,7 @@ param projectName string = 'voice-agent'
 param managedModel string = 'gpt-realtime'
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-40-voice-agent-${environmentName}'
+  name: 'rg-foundry-voice-agent-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
