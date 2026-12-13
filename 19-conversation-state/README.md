@@ -28,7 +28,7 @@ az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignor
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 mkdir -p .azure
 az deployment group create --resource-group "$RG" --name lab19 \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/outputs.json
 export AZURE_OPENAI_ENDPOINT=$(jq -r '.endpoint.value' .azure/outputs.json)
@@ -50,6 +50,22 @@ If inference returns 403, confirm the principal and allow time for RBAC propagat
 `endpoint` is the inference root, not a Foundry project URL; the client appends
 `/openai/v1/`. The `deployment` output matches the root deploy runner contract.
 No project endpoint, Search service, or server-side conversation API is required.
+
+## Deploy with azd
+
+Install the Azure Developer CLI, .NET 10 SDK and Azure CLI, then sign in with
+`azd auth login` and `az login`. From this directory:
+
+```sh
+azd env new <environment-name>
+azd up
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
+
+Choose a location supporting the model and quota described above. The
+postprovision hook writes `.azure/deployment.json` for the workshop runner.
+Use `azd down` to remove the deployed resources when finished.
 
 ## Default demonstration
 
@@ -120,6 +136,9 @@ No cloud access or installed SDKs are required.
 dotnet run --file test_demo.cs
 mkdir -p .azure
 az bicep build --file infra/main.bicep --stdout > .azure/template.json
+az bicep build --file infra/resources.bicep --stdout > .azure/resources.json
+az bicep lint --file infra/main.bicep
+az bicep lint --file infra/resources.bicep
 ```
 
 Tests cover persistence, scoped read/reset/delete, SQL parameterization, whole-pair
