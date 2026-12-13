@@ -5,7 +5,7 @@ A 2-minute terminal demo: route three toy support tickets to **billing**,
 typed Decision API, not a chat model pretending to return a classification.
 The script prints the selected team, expected team, latency, and toy accuracy.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Historical live
+> Historical live
 > results below are Python-era evidence and do not validate the .NET port; no .NET
 > live Azure validation is claimed.
 
@@ -33,21 +33,30 @@ The same three-attempt budget also covers the specific HTTP 404
 of 1 and 2 seconds. Other 404 responses are not retried. Failures include the
 deployment name, service response, and Azure request ID when available.
 
-Run from this folder:
+### azd (primary)
 
-Alternatively, the lab-local .NET deploy helper creates billable resources, runs
-the offline tests, and performs live Decision API calls. Use only with separate
-authorization; `--help` is safe and performs no Azure calls.
+From this folder, use the Azure Developer CLI:
 
 ```bash
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file deploy_lab.cs -- --subscription YOUR_SUBSCRIPTION_ID --location eastus2
-dotnet run --file cleanup.cs -- --help
-dotnet run --file cleanup.cs
+az login
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-Cleanup prompts for the full recorded resource-group name; use `--yes` only for
-separately authorized unattended cleanup.
+Provisioning creates billable resources in `rg-foundry-decision-model-<environment-name>`.
+The postprovision hook writes `.azure/deployment.json` for the shared runner.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 5`.
+
+### Manual az (fallback)
+
+Run from this folder:
 
 ```bash
 az login
@@ -68,18 +77,6 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" 
 Despite the shared runner's `AZURE_OPENAI_ENDPOINT` variable name, this demo
 uses the **services.ai.azure.com** endpoint and `/providers/microsoft/v1/systemone`,
 not OpenAI chat completions. No project or generative model is required.
-
-## Deploy with azd
-
-From this folder, use the Azure Developer CLI, .NET 10 SDK, and Azure CLI.
-Sign in with `azd auth login`, then run `azd up` and choose an environment,
-subscription, and location. Provisioning creates billable resources in
-`rg-foundry-decision-model-<environment>` and requires the model access,
-quota, and permissions described above. The postprovision hook writes
-`.azure/deployment.json` for the shared runner.
-
-Run the demo with `azd exec dotnet run --file demo.cs`. When finished, use
-`azd down` to delete the azd environment's resources.
 
 ## Run and present
 
@@ -109,23 +106,14 @@ Deployment outputs and successful transcripts are retained locally in ignored
 `.azure/live-custom-verified.log`. Five offline tests and Bicep lint passed.
 Resources remain deployed; inference is billable.
 
-## Validate, costs, and cleanup
+## Local validation
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet run --file deploy_lab.cs -- --help
-dotnet restore cleanup.cs
-dotnet build cleanup.cs --no-restore
-dotnet run --file cleanup.cs -- --help
-az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
 Tests are offline. Live inference is billed and model/region availability can
@@ -138,6 +126,11 @@ bounded retries, retain the request ID and timestamp for Azure support rather
 than repeatedly redeploying. HTTP errors and malformed decisions fail explicitly.
 Use only non-sensitive tickets; don't use the model as the sole decision-maker
 for consequential decisions about people.
+
+## Cleanup
+
+Run `azd down --purge` for the azd environment, or
+`az group delete --name "$RESOURCE_GROUP" --yes` for the manual group.
 
 - [Official model and Decision API documentation](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision)
 - [Feature F005](../BACKLOG.md#f005---microsoft-foundry-microsoft-decision-model)

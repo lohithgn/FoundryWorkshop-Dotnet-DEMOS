@@ -4,8 +4,6 @@ Start here before the routing and agent labs. Use a local probability exercise,
 then real Microsoft Foundry model calls to understand sampling and execution
 choices. Authentication uses **Microsoft Entra ID, never an API key**.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow.
-
 ## Learning goals
 
 - Explain what `temperature` and `top_p` change, and vary one at a time.
@@ -105,7 +103,7 @@ It serializes deployment writes to avoid account-child write conflicts.
 Capacity defaults are teaching allocations, not a promise of quota or a
 cost limit; GlobalBatch uses enqueued-token capacity rather than online TPM.
 
-## Deploy, run, test
+## Run locally
 
 No-cloud walkthrough, from this directory:
 
@@ -115,7 +113,9 @@ dotnet build demo.cs --no-restore
 dotnet run --file demo.cs -- --section concepts
 ```
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 The Azure Developer CLI provisions this lab in an environment-specific resource
 group and makes the deployment outputs available as azd environment values.
@@ -127,6 +127,7 @@ above. In this directory:
 az login
 azd auth login
 azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
@@ -135,8 +136,17 @@ azd env get-values
 
 The outputs include `AZURE_OPENAI_ENDPOINT`,
 `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_REASONING_DEPLOYMENT` and
-`AZURE_OPENAI_BATCH_DEPLOYMENT`. Use these values when running the cloud
-sections. To remove the provisioned resources, run `azd down`.
+`AZURE_OPENAI_BATCH_DEPLOYMENT`. Load them for the cloud sections:
+
+```bash
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+The resource group is `rg-foundry-model-basics-<environment-name>`.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 0`.
+
+### Manual az (fallback)
 
 Cloud deployment and environment setup, also from this directory:
 
@@ -156,11 +166,11 @@ export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab0 --query
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.deployment.value -o tsv)
 export AZURE_OPENAI_REASONING_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.reasoningDeployment.value -o tsv)
 export AZURE_OPENAI_BATCH_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.batchDeployment.value -o tsv)
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
-dotnet run --file demo.cs -- --help
-az bicep build --file infra/main.bicep --stdout >/dev/null
+```
+
+## Run cloud sections
+
+```bash
 dotnet run --file demo.cs -- --section sampling --samples 3
 dotnet run --file demo.cs -- --section compare --reasoning-effort medium
 dotnet run --file demo.cs -- --section batch --wait-seconds 120
@@ -182,13 +192,7 @@ Equivalent model flags are `--deployment`, `--reasoning-deployment` and
 ``DefaultAzureCredential` disables interactive browser fallback; check which
 CLI/managed identity is active.
 
-From the repository root, the shared .NET runner can discover number **0**:
-
-```bash
-dotnet run --file deploy.cs -- --subscription YOUR_SUBSCRIPTION_ID --demo 0
-```
-
-It deploys to `rg-foundry-model-basics-demo`, maps all three deployment outputs
+The root runner deploys to `rg-foundry-model-basics-demo`, maps all three deployment outputs
 and runs every section. The default batch polling limit is two minutes.
 If the job is still pending, the process exits nonzero and the runner correctly
 does **not** report a complete live pass. Resume from this directory using the
@@ -243,6 +247,14 @@ keyless/environment wiring, persisted resumption and strict result/failure
 handling. They are not evidence of current Azure access or model quality.
 See the [verification report](../tests.md) for recorded evidence.
 
+## Local validation
+
+```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+dotnet run --file test_demo.cs
+```
+
 ## Cleanup
 
 First inspect the saved batch ID in Foundry's batch management UI and cancel a
@@ -250,19 +262,13 @@ still-running job if no longer needed. Cancellation can take time and already
 processed requests can be billed. Delete uploaded input/output/error files
 through file management if retaining the account.
 
-For this standalone resource group:
+For the azd environment, run `azd down --purge`. For the manual resource group:
 
 ```bash
-az group delete --name foundry-lab0 --yes --no-wait
+az group delete --name "$RG" --yes
 ```
 
-For the root runner's default resource group:
-
-```bash
-az group delete --name rg-foundry-model-basics-demo --yes --no-wait
-```
-
-Use the actual group from the saved deployment record if you changed prefixes.
+For the root runner, use the actual group from the saved deployment record.
 Deleting the dedicated group removes the account and all three deployments;
 it does not remove your local ignored state/results. Do not delete a shared
 group. Local state contains identifiers and synthetic responses, never tokens
