@@ -5,7 +5,7 @@ param location string
 param principalId string
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-5-decision-model-${environmentName}'
+  name: 'rg-foundry-decision-model-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'

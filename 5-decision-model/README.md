@@ -74,7 +74,7 @@ not OpenAI chat completions. No project or generative model is required.
 From this folder, use the Azure Developer CLI, .NET 10 SDK, and Azure CLI.
 Sign in with `azd auth login`, then run `azd up` and choose an environment,
 subscription, and location. Provisioning creates billable resources in
-`rg-foundry-5-decision-model-<environment>` and requires the model access,
+`rg-foundry-decision-model-<environment>` and requires the model access,
 quota, and permissions described above. The postprovision hook writes
 `.azure/deployment.json` for the shared runner.
 
