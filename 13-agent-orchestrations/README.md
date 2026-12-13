@@ -43,7 +43,7 @@ Load demo variables with
 
 The postprovision hook requires the shared `tools/azd-hooks.cs` from the azd
 pilot. `azd up` provisions only unless `RUN_LIVE_DEMO` is set to `true`.
-The resource group is `rg-foundry-13-agent-orchestrations-<environment>`.
+The resource group is `rg-foundry-agent-orchestrations-<environment>`.
 Do not mix azd and the saved lifecycle tools for the same resource group.
 `azd down --purge` deletes the azd environment's resources.
 

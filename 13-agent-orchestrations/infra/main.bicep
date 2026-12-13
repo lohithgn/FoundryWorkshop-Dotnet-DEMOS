@@ -10,7 +10,7 @@ param deploymentName string = 'gpt-4.1-mini'
 param capacity int = 10
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-13-agent-orchestrations-${environmentName}'
+  name: 'rg-foundry-agent-orchestrations-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
