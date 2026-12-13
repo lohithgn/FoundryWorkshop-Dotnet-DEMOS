@@ -93,6 +93,24 @@ the offline test result is not live service evidence.
 Saved `{subscription,resourceGroup,outputs}` deployment metadata
 takes precedence over inherited endpoint/deployment environment variables.
 
+## Deploy with azd
+
+From this directory, sign in with Azure Developer CLI and provision the lab:
+
+```bash
+azd auth login
+azd up
+```
+
+Choose a unique environment name, subscription, and location (the lab has been
+tested in `eastus2`). Set `AZURE_PRINCIPAL_ID` to your signed-in user object ID
+if it is not already set. Optionally set `AZURE_ACCOUNT_NAME` to override the
+generated account name. The postprovision hook writes `.azure/deployment.json`
+for `dotnet run --file demo.cs`; running the demo makes paid live requests.
+Use `azd down` to remove the azd-managed resource group when finished.
+The shared `tools/azd-hooks.cs` and root runner support for
+`infra/resources.bicep` must be available from the azd pilot first.
+
 ## Prerequisites and directions
 
 The .NET 10 SDK (10.0.300+) is required. Azure CLI must be
