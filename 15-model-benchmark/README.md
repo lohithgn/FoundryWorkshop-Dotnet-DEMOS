@@ -62,7 +62,7 @@ RG=foundry-lab15
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --name lab15 -g "$RG" --template-file infra/main.bicep \
+az deployment group create --name lab15 -g "$RG" --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab15 --query properties.outputs.endpoint.value -o tsv)

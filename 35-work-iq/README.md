@@ -149,7 +149,7 @@ dotnet run --file test_demo.cs
 az group create --name rg-foundry-work-iq-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 mkdir -p .azure
 az deployment group create --resource-group rg-foundry-work-iq-demo \
-  --name work-iq-demo --template-file infra/main.bicep \
+  --name work-iq-demo --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query properties.outputs -o json > .azure/deployment.json
 ```

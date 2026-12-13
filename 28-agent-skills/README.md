@@ -97,7 +97,7 @@ LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --name lab28 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab28 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab28 --query properties.outputs.deployment.value -o tsv)

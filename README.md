@@ -14,18 +14,16 @@ in the lab descriptions.
 
 ## Choose a learning path
 
-**Azure Developer CLI (azd):** labs with an `azure.yaml` deploy independently with
-`cd <lab> && azd up` (one azd project, environment and resource group per lab).
-So far: [16 structured outputs](./16-structured-outputs/README.md#deploy-with-azd),
-[7 semantic cache](./7-semantic-cache/README.md#deploy-with-azd), and
-[36 hosted agent](./36-hosted-agent/README.md#deploy-with-azd). They use the standard
+**Azure Developer CLI (azd):** each lab deploys independently with
+`cd <lab>`, `azd env new <env>`, and `azd up` (one azd project, environment
+and resource group per lab). Set the subscription and location as needed and
+use `azd env get-values` to read outputs. The labs use the standard
 azd layout: `infra/main.bicep` is a subscription-scope wrapper that creates
-`rg-foundry-<lab>-<env>` (same tags as the C# runner) and calls the unchanged
+`rg-foundry-<label>-<env>` (see the lab's wrapper for its label) and calls the
 resource-group template `infra/resources.bicep`; `infra/main.parameters.json` binds
-azd environment values. The C# `deploy.cs`/`deploy_lab.cs` flow keeps working and
-deploys `infra/resources.bicep` directly when it exists. `azd up` provisions only;
-`azd env set RUN_LIVE_DEMO true` opts into a live demo run (lab 36 always publishes
-its hosted image/agent). azd support is validated offline only.
+azd environment values. The root `deploy.cs` runner deploys
+`infra/resources.bicep` directly. Consult each lab for its prerequisites,
+postprovision behavior, manual fallback, and cleanup instructions.
 
 Shared tooling (.NET 10 file apps): `dotnet run --file tools/azd-scaffold.cs -- <lab>`
 generates the layout (first run `git mv`s `infra/main.bicep` to `infra/resources.bicep`;
@@ -199,7 +197,7 @@ updates. Tag values must retain the exact casing shown above.
 The script:
 
 1. Discovers every immediate demo folder containing `infra/main.bicep` and
-   applies the selectors (azd-pilot labs deploy `infra/resources.bicep` directly
+   applies the selectors (labs deploy `infra/resources.bicep` directly
    because their `infra/main.bicep` is the azd subscription wrapper), and rejects any selected lab missing its `demo.cs`
    or `test_demo.cs` entrypoint.
 2. Compiles/lints Bicep, builds each selected `demo.cs`, and runs each lab's

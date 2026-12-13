@@ -81,7 +81,7 @@ export WORKSHOP_INFERENCE_CERTIFICATE_PATH="$PWD/.azure/lab14-inference.pem"
 PRINCIPAL_ID=$(az ad sp show --id "$WORKSHOP_INFERENCE_CLIENT_ID" --query id -o tsv)
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --name lab14 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" principalType=ServicePrincipal location="$LOCATION" \
   --query properties.outputs -o json > .azure/deployment-outputs.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.endpoint.value -o tsv)

@@ -149,7 +149,7 @@ PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 mkdir -p .azure
 az deployment group create --name lab0 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/deployment-outputs.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.endpoint.value -o tsv)
