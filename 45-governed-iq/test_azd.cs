@@ -24,7 +24,7 @@ var outputs = new Dictionary<string, string>
 };
 
 Require(main.Contains("targetScope = 'subscription'", StringComparison.Ordinal), "main.bicep must be subscription scoped.");
-Require(main.Contains("rg-foundry-45-governed-iq-${environmentName}", StringComparison.Ordinal), "resource group name must include the lab and environment.");
+Require(main.Contains("rg-foundry-governed-iq-${environmentName}", StringComparison.Ordinal), "resource group name must include the lab and environment.");
 Require(main.Contains("module lab 'resources.bicep'", StringComparison.Ordinal), "main.bicep must call resources.bicep.");
 Require(main.Contains("param location string\n", StringComparison.Ordinal), "location must be required.");
 Require(main.Contains("param searchLocation string = 'westus2'", StringComparison.Ordinal), "searchLocation must default to westus2.");

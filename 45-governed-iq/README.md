@@ -168,7 +168,7 @@ then delete only this lab's dedicated group. For the azd environment named
 `demo`, use:
 
 ```bash
-az group delete --name rg-foundry-45-governed-iq-demo --yes --no-wait
+az group delete --name rg-foundry-governed-iq-demo --yes --no-wait
 ```
 
 For the standalone `deploy_lab.cs` default, use:
