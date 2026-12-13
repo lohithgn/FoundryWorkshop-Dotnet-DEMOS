@@ -128,12 +128,13 @@ static JsonObject Configuration(string state)
     };
     var values = new JsonObject();
     foreach (var (key, env) in mappings)
-        values[key] = Environment.GetEnvironmentVariable(env) is { Length: > 0 } value ? value : outputs[key]?["value"]?.ToString();
+        values[key] = Environment.GetEnvironmentVariable(env) is { Length: > 0 } value
+            ? value : outputs[key]?["value"]?.ToString() ?? outputs[env]?["value"]?.ToString();
     var missing = mappings.Keys.Where(key => string.IsNullOrWhiteSpace(values[key]?.ToString())).Select(key => mappings[key]).ToArray();
     if (missing.Length > 0) throw new InvalidOperationException("Missing deployment outputs: " + string.Join(", ", missing));
-    var group = recorded["resourceGroup"]?.ToString() ?? "rg-foundry-fleet-governance-demo";
-    if (!Regex.IsMatch(group, "^[a-zA-Z0-9_-]{1,90}$") || !group.EndsWith("-fleet-governance-demo", StringComparison.Ordinal))
-        throw new ArgumentException("Only a recorded synthetic fleet resource group may be mutated.");
+    var group = recorded["resourceGroup"]?.ToString() ?? Environment.GetEnvironmentVariable("AZURE_RESOURCE_GROUP")
+        ?? outputs["AZURE_RESOURCE_GROUP"]?["value"]?.ToString() ?? "rg-foundry-fleet-governance-demo";
+    ValidateGroup(group);
     foreach (var key in new[] { "projectResourceId", "secondProjectResourceId", "applicationInsightsResourceId", "policyAssignmentId" })
         if (!values[key]!.ToString().Contains($"/resourceGroups/{group}/", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Only designated synthetic resource-group resources may be mutated.");
@@ -145,6 +146,14 @@ static JsonObject Configuration(string state)
     }
     values["resourceGroup"] = group;
     return values;
+}
+
+static void ValidateGroup(string group)
+{
+    if (!Regex.IsMatch(group, @"\A[a-zA-Z0-9_-]{1,90}\z")
+        || !(group.EndsWith("-fleet-governance-demo", StringComparison.Ordinal)
+            || Regex.IsMatch(group, @"\Arg-foundry-46-fleet-governance-[a-zA-Z0-9_-]+\z")))
+        throw new ArgumentException("Only a recorded synthetic fleet resource group may be mutated.");
 }
 
 static JsonObject Blocked(Exception error) => new() { ["status"] = "BLOCKED", ["evidence"] = SafeError(error) };
@@ -519,12 +528,17 @@ async Task OfflineTests()
         || !query.Contains(run, StringComparison.Ordinal)) throw new InvalidDataException("Telemetry query contract missing correlation keys.");
     ExpectFailure(() => TelemetryQuery("\"; union business_content"), "Guid");
     ExpectFailure(() => Configuration(Path.Combine(lab, ".missing-state")), "Missing deployment outputs");
-    var bicep = File.ReadAllText(Path.Combine(lab, "infra", "main.bicep"));
+    ValidateGroup("rg-foundry-46-fleet-governance-dev");
+    ValidateGroup("rg-foundry-fleet-governance-demo");
+    ExpectFailure(() => ValidateGroup("rg-foundry-46-fleet-governance-"), "resource group");
+    ExpectFailure(() => ValidateGroup("rg-shared-resources"), "resource group");
+    ExpectFailure(() => ValidateGroup("rg-foundry-46-fleet-governance-dev\n"), "resource group");
+    var bicep = File.ReadAllText(Path.Combine(lab, "infra", "resources.bicep"));
     if (!bicep.Contains(PolicyDefinition, StringComparison.Ordinal) || !bicep.Contains("effect: { value: 'Audit' }", StringComparison.Ordinal)
         || bicep.Contains("effect: { value: 'Deny' }", StringComparison.Ordinal))
         throw new InvalidDataException("Policy must remain isolated built-in Audit, not Deny.");
     if (!bicep.Contains("DisableLocalAuth: true", StringComparison.Ordinal)
-        || !File.ReadAllText(Path.Combine(lab, "infra", "main.bicep")).Contains("dependsOn: [operations]", StringComparison.Ordinal))
+        || !bicep.Contains("dependsOn: [operations]", StringComparison.Ordinal))
         throw new InvalidDataException("Entra-only telemetry and serialized child deployment invariant changed.");
     Console.WriteLine("PASS: synthetic external runtime, two-project telemetry correlation, UUID guard and isolated Audit policy.");
 }

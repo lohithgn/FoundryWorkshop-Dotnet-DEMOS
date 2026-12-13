@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 var lab = Environment.CurrentDirectory;
-if (!File.Exists(Path.Combine(lab, "infra", "main.bicep")))
+if (!File.Exists(Path.Combine(lab, "infra", "resources.bicep")))
     throw new DirectoryNotFoundException("Run this file from 46-fleet-governance.");
 if (args.Contains("--self-test"))
 {
@@ -80,7 +80,7 @@ if (string.IsNullOrWhiteSpace(principal))
 Directory.CreateDirectory(state);
 if (!options.ContainsKey("--infra-only"))
     await RunProcess("dotnet", ["run", "--file", "test_demo.cs"], lab);
-var template = Path.Combine(lab, "infra", "main.bicep");
+var template = Path.Combine(lab, "infra", "resources.bicep");
 var compiled = JsonNode.Parse(await RunAz(["bicep", "build", "--file", template, "--stdout"], capture: true))!.AsObject();
 var providers = (compiled["resources"]?.AsArray() ?? new JsonArray())
     .Select(resource => resource?["type"]?.ToString() ?? "")

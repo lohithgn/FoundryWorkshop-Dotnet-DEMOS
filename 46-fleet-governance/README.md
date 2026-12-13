@@ -26,6 +26,36 @@ All resources are eastus2; one `gpt-5.4-mini` GlobalStandard deployment at capac
 **5**, shared between the projects. Application Insights/Log Analytics are billable.
 No gateway, Defender plan, Purview subscription or broad tenant identity changes.
 
+### Deploy with azd
+
+Install the Azure Developer CLI, .NET 10 SDK and Azure CLI, and sign in to both
+`azd` and Azure CLI as the same Entra user. From this lab directory, select the
+subscription and configure an azd environment:
+
+```bash
+azd auth login
+az login
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID <subscription-id>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID <signed-in-user-object-id>
+azd up
+```
+
+`AZURE_LOCATION` is required. `AZURE_ACCOUNT_NAME` can optionally override the
+generated account name; `AZURE_DEPLOYMENT_NAME` defaults to `gpt-5.4-mini`.
+Provisioning creates `rg-foundry-46-fleet-governance-<environment-name>` and
+the postprovision hook writes `.azure/deployment.json` for the demo. Run
+`dotnet run --file demo.cs -- --timeout 600` from this directory. The hook
+requires the shared `tools/azd-hooks.cs` from the azd pilot. If needed, use
+`azd env get-values` to set the output variables in your shell before running
+the demo.
+
+Run `azd down` for this environment to delete its dedicated resource group,
+including the RG-scoped Audit policy assignment and billable Monitor resources.
+Confirm the selected environment and subscription first. The standalone
+helper's separately recorded group is not removed by `azd down`.
+
 From this lab directory, restore/build and run safe help and offline checks:
 
 ```bash
@@ -105,7 +135,7 @@ logical-agent IDs (separate from version IDs) used for telemetry correlation.
 
 The built-in **Azure AI Services resources should have key access disabled**
 (`71ef260a-8f18-47b7-abcb-62d0673d94dc`) is assigned only to
-`rg-foundry-fleet-governance-demo`, with effect **Audit**. No subscription custom
+the dedicated lab resource group, with effect **Audit**. No subscription custom
 definition, broad Deny, remediation or shared resource mutation.
 The demo verifies assignment scope/effect, triggers Policy Insights evaluation
 and requires an actual **Compliant** state for the isolated Foundry account.
@@ -160,9 +190,10 @@ establish .NET live behavior.
 
 Agents, external registration, the RG-scoped Audit assignment and Monitor
 resources remain deployed; telemetry ingestion/retention can continue billing.
-Stop this lab's instrumented processes, confirm the subscription and actual
-group in `.azure/deployment.json` (recorded/custom targets can differ), then delete
-only the dedicated lab group:
+Stop this lab's instrumented processes. For an azd deployment, use `azd down`
+as described above. For a standalone helper deployment, confirm the subscription
+and actual group in `.azure/deployment.json` (recorded/custom targets can differ),
+then delete only the dedicated lab group:
 
 ```bash
 az group delete --name rg-foundry-fleet-governance-demo --yes --no-wait
