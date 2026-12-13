@@ -6,7 +6,7 @@ param principalId string
 param searchLocation string = 'westus2'
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-11-foundry-iq-${environmentName}'
+  name: 'rg-foundry-foundry-iq-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
