@@ -17,15 +17,12 @@ dotnet run --file demo.cs -- --regression
 
 The live command requires .NET 10, Azure CLI, `az login`, the documented project
 endpoint and deployment, and preview Skills API access. Live Azure behavior has
-not been run as part of this migration.
+not been validated for the .NET app.
 
 The offline harness exercises the production release flow through an in-memory
 HTTP handler: both gates before promotion, pinned-version isolation, rollback
 before cleanup, candidate regressions, post-promotion failures, full response
 text, CRLF skills and malformed arguments. These are not live service passes.
-
-> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
-> Azure validation is claimed.
 
 Store two immutable pricing-skill versions in the preview Foundry Skills API.
 Evaluate the candidate on two fixed synthetic pricing facts **before** promoting
@@ -63,19 +60,9 @@ Foundry cloud evaluation or a CI pipeline. Lab 23 covers cloud evaluation/CI.
 This tiny dataset is not production quality assurance. Prices are fictional;
 public endpoints and GlobalStandard processing are workshop defaults.
 
-## Deploy and present
+## Deploy
 
-From the repository root:
-
-```bash
-az login
-dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 33
-```
-
-The shared runner requires the azd migration's `resources.bicep` support before
-it can deploy this lab.
-
-### Deploy with azd
+### azd (primary)
 
 From this folder, with the Azure Developer CLI, .NET 10 SDK and Azure CLI installed:
 
@@ -83,18 +70,19 @@ From this folder, with the Azure Developer CLI, .NET 10 SDK and Azure CLI instal
 azd auth login
 az login
 azd env new <environment-name>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-export FOUNDRY_PROJECT_ENDPOINT="$(azd env get-value FOUNDRY_PROJECT_ENDPOINT)"
-export AZURE_OPENAI_DEPLOYMENT="$(azd env get-value AZURE_OPENAI_DEPLOYMENT)"
-dotnet run --file demo.cs
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-Select a subscription and location when prompted. The post-provision hook
-writes `.azure/deployment.json` for the shared runner and requires the shared
-`tools/azd-hooks.cs` from the azd migration. To remove the deployed resources,
-run `azd down` from this folder.
+Select a subscription and location when prompted. The resource group is
+`rg-foundry-skill-release-governance-<environment-name>`.
 
-Standalone, from this folder:
+From the repository root, run `dotnet run --file deploy.cs -- --demo 33`.
+
+### Manual az (fallback)
+
+From this folder:
 
 ```bash
 az login
@@ -105,6 +93,11 @@ az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
   --template-file infra/resources.bicep --parameters principalId="$PRINCIPAL_ID"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.deployment.value -o tsv)
+```
+
+## Run and present
+
+```bash
 dotnet run --file test_demo.cs
 dotnet run --file demo.cs
 dotnet run --file demo.cs -- --regression
@@ -115,25 +108,27 @@ unique skill, so it cannot change the default of another lab/user's skill.
 Preview 400/404, authorization 403 and quota 429 errors surface explicitly.
 There is no local fallback if the service cannot store or download versions.
 
-## Offline validation and cleanup
+## Local validation
 
 ```bash
 dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout >/dev/null
-az bicep lint --file infra/resources.bicep
 ```
 
 Tests mock cloud boundaries and check the production REST requests, promotion
 ordering, pinned isolation, regression failure, rollback, and cleanup. They do
 not establish live preview availability or model behavior.
 
+## Cleanup
+
 Every temporary agent version is deleted after its request. The default is
 restored and read back in `finally`, including after a gate/inference failure;
 the uniquely owned skill is then deleted. Cleanup errors surface explicitly.
 An interrupted process may require recovery using the printed names. Responses
-remain subject to service retention policies. Infrastructure stays deployed:
+remain subject to service retention policies. Infrastructure stays deployed.
+Run `azd down --purge` from this folder for an azd deployment, or delete the
+manual resource group:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes

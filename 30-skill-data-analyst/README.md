@@ -5,10 +5,8 @@ Python in **native Code Interpreter's cloud sandbox**, and download a real repor
 and PNG chart. No local analysis or fabricated-artifact fallback exists.
 The local harness is the **.NET 10 C# file app `demo.cs`**. Cloud
 Python execution remains native Code Interpreter, not a local Python wrapper.
-
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
+The historical Python evidence below does not validate the .NET port; no .NET
+live Azure validation is claimed.
 
 ## What happens
 
@@ -97,9 +95,9 @@ run's resource group was verified deleted. Offline tests alone do not prove
 current service availability, inference success, role propagation, or cloud
 deletion support.
 
-## Deploy and run
+## Deploy
 
-### Deploy with azd
+### azd (primary)
 
 From this folder, with the Azure Developer CLI, Azure CLI and .NET 10 SDK
 installed:
@@ -108,35 +106,19 @@ installed:
 azd auth login
 az login
 azd env new <environment-name>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-Select a subscription and location when prompted. The post-provision hook
-writes `.azure/deployment.json` for the shared lab tooling. Export the outputs
-for the demo, which uses Azure CLI authentication:
+Select a subscription and location when prompted. The resource group is
+`rg-foundry-skill-data-analyst-<environment-name>`.
 
-```bash
-export FOUNDRY_PROJECT_ENDPOINT="$(azd env get-value FOUNDRY_PROJECT_ENDPOINT)"
-export AZURE_OPENAI_DEPLOYMENT="$(azd env get-value AZURE_OPENAI_DEPLOYMENT)"
-dotnet run --file demo.cs --framework net10.0
-```
+From the repository root, run `dotnet run --file deploy.cs -- --demo 30`.
 
-To delete the resources when finished, run `azd down` from this folder.
+### Manual az (fallback)
 
-### Shared runner or manual deployment
-
-From the repository root, the shared runner deploys and runs this lab:
-
-```bash
-az login
-dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 30
-```
-
-The root runner discovers this folder; Bicep exposes `endpoint`, `deployment`,
-and `projectEndpoint`, accepts `principalId`/`location`, and applies the
-repository's `SecurityControl`/`SecurityExemption` tags.
-
-Alternatively, deploy manually from this folder:
+Deploy manually from this folder:
 
 ```bash
 az login
@@ -151,6 +133,8 @@ az deployment group create --name lab30 --resource-group "$RG" \
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.deployment.value -o tsv)
 ```
+
+## Run
 
 Then restore, build and run the C# file apps from this folder. For an existing deployment,
 set the two environment variables to its project endpoint and deployment name
@@ -200,7 +184,7 @@ other errors. Errors remain nonzero: 400/404 can mean unsupported
 preview routes/model/region, 403 can mean RBAC/propagation, 429 quota/rate limits.
 The original service/validation error is retained with explicit preview guidance.
 
-## Costs and cleanup
+## Costs
 
 Each live run makes one model response request and uses a **billable Code
 Interpreter sandbox**, plus applicable storage/service costs. Repeated tool
@@ -218,26 +202,27 @@ Abrupt termination or a creation request that times out after server acceptance
 can leave resources whose IDs were never returned. Printed unique names/IDs
 identify known resources for manual cleanup; expiry is not proof of deletion.
 
-Delete only this lab's dedicated resource group after checking its actual name
+## Cleanup
+
+Run `azd down --purge` from this folder for an azd deployment, or delete only
+this lab's dedicated resource group after checking its actual name
 from deployment output and the selected subscription:
 
 ```bash
-az group delete --subscription "<subscription-id>" --name rg-foundry-skill-data-analyst-demo --yes --no-wait
+az group delete --subscription "<subscription-id>" --name rg-foundry-skill-data-analyst-demo --yes
 ```
 
 Optionally remove locally saved user artifacts with
 `rm -rf 30-skill-data-analyst/.azure/artifacts` **from the repository root**.
 
-## Offline verification
+## Local validation
 
 From this folder:
 
 ```bash
 dotnet run --file test_demo.cs --framework net10.0
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout >/dev/null
-az bicep lint --file infra/resources.bicep
 ```
 
 Tests exercise production REST request and response/tool/citation shapes at mocked network
