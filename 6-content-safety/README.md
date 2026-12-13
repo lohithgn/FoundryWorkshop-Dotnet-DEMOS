@@ -7,6 +7,24 @@ Foundry ecosystem, not the model's built-in inference content filter.
 
 > **Migration status:** .NET 10 file-based C# is the lab workflow.
 
+## Deploy with azd
+
+Requires the Azure Developer CLI, Azure CLI, .NET 10 SDK, and an Azure user
+with resource creation and role-assignment permissions. From this folder:
+
+```bash
+azd auth login
+azd env new my-content-safety-env
+azd env set AZURE_LOCATION eastus2
+azd up
+export AZURE_OPENAI_ENDPOINT="$(azd env get-value AZURE_OPENAI_ENDPOINT)"
+dotnet run --file demo.cs
+```
+
+`azd up` creates billable resources. The post-provision hook records deployment
+details in `.azure/deployment.json`. Run `azd down` to remove the azd environment's
+resources.
+
 ## Deploy
 
 Requires the .NET 10 SDK, Azure CLI with Bicep, an interactive Azure user with resource
@@ -39,7 +57,7 @@ RESOURCE_GROUP="rg-foundry-content-safety-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.endpoint.value -o tsv)"
@@ -69,6 +87,8 @@ Offline tests prove both sides of the threshold without including harmful text.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
