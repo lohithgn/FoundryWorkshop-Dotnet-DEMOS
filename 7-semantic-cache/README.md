@@ -9,7 +9,7 @@ comparison, Redis client, or embedding calls.
 > **Migration status:** .NET 10 file-based C# is the lab workflow. Any Python-era
 > evidence below is historical and does not validate the .NET port.
 
-## Deploy with azd (pilot)
+## Deploy with azd
 
 From this lab folder, with .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
@@ -20,7 +20,7 @@ azd env new demo
 azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd env set REDIS_SKU Balanced_B0
+azd env set AZURE_REDIS_SKU Balanced_B0
 azd up
 set -a; eval "$(azd env get-values)"; set +a
 dotnet run --file demo.cs
@@ -32,8 +32,10 @@ In PowerShell, set the principal with
 Load demo variables with
 `azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
 
-The preprovision hook runs both offline test apps. The unchanged RG template
-still loads `infra/policy.xml` relative to itself. `REDIS_SKU` defaults to
+The preprovision hook runs the lab's offline `test_*.cs` apps. azd uses the standard layout:
+`infra/main.bicep` is a subscription-scope wrapper that creates the resource group
+and calls the unchanged resource-group template `infra/resources.bicep`, which
+still loads `infra/policy.xml` from the same folder. `AZURE_REDIS_SKU` defaults to
 `Balanced_B0`; allowed alternatives are `Balanced_B1`, `Balanced_B3`, and
 `Balanced_B5`. Other string overrides are `AZURE_DEPLOYMENT_NAME`,
 `AZURE_EMBEDDING_DEPLOYMENT_NAME`, and `AZURE_SCORE_THRESHOLD`; numeric defaults
@@ -169,7 +171,7 @@ RESOURCE_GROUP="rg-foundry-semantic-cache-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 \
     scoreThreshold=0.15 cacheDuration=300
 ```
@@ -265,7 +267,9 @@ Semantic similarity can still return an incorrect, stale, or unsafe answer.
 ## Validate, troubleshoot, and clean up
 
 ```bash
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 az bicep lint --file infra/main.bicep
 dotnet restore test_demo.cs
 dotnet build test_demo.cs

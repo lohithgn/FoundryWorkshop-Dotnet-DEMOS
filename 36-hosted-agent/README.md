@@ -13,7 +13,7 @@ agent identity, and routes requests through an authenticated Invocations endpoin
 using container protocol **2.0.0**. There is no legacy application deployment or
 local workflow fallback. The sample is framework-independent custom code.
 
-## Deploy with azd (pilot)
+## Deploy with azd
 
 From this lab folder, with .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
@@ -35,8 +35,8 @@ In PowerShell, set the principal with
 Load variables with
 `azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
 
-**Unlike the other pilot labs**, postprovision always writes
-`.azure/deployment.json` in the old runner's shape, then runs
+**Unlike most labs**, postprovision (`azd-hooks.cs -- postprovision --run=--publish --live=--live-test`)
+writes `.azure/deployment.json` in the classic runner's shape, then always runs
 `dotnet run --file demo.cs -- --publish`: this builds the container with ACR
 Tasks and creates/routes the hosted-agent version. Publication's CLI commands
 explicitly use the recorded azd subscription without changing the Azure CLI
@@ -48,7 +48,9 @@ Use a user principal and register the CognitiveServices, ContainerRegistry,
 OperationalInsights, and Insights resource providers beforehand. Hosted runtime
 and model availability depend on the subscription/region.
 
-The existing RG template stays unchanged. `AZURE_DEPLOYMENT_NAME` overrides the
+azd uses the standard layout: `infra/main.bicep` is a subscription-scope wrapper
+that creates the resource group and calls the unchanged resource-group template
+`infra/resources.bicep` (`deploy_lab.cs` deploys that file directly). `AZURE_DEPLOYMENT_NAME` overrides the
 model deployment name. Select a different azd environment if the old flow already
 owns `rg-foundry-hosted-agent-demo`; never mix lifecycle tools on one group.
 `azd down --purge` removes the Azure environment, but local files under `.azure/`

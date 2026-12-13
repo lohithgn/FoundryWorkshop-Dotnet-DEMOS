@@ -2,7 +2,6 @@
 name: foundry-semantic-cache
 infra:
   provider: bicep
-  path: infra/azd
 hooks:
   preprovision:
     posix:

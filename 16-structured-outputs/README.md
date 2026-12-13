@@ -9,7 +9,7 @@ support tickets. Compare instructions alone, few-shot examples, and real
 **strict JSON Schema** using GPT-4.1-mini `2025-04-14`. The default CLI is
 noninteractive and makes **14 real requests** (12 comparisons plus two probes).
 
-## Deploy with azd (pilot)
+## Deploy with azd
 
 From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
@@ -31,10 +31,13 @@ In PowerShell, set the principal with
 Load demo variables with
 `azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
 
-`azd up` provisions only. To run the live demo once after provisioning, set
+The postprovision hook writes
+`.azure/deployment.json` in the classic runner's shape. `azd up` provisions only. To run the live demo once after provisioning, set
 `azd env set RUN_LIVE_DEMO true`; failures are reported without automatic retries
-(rerun after DNS/RBAC propagation). The wrapper keeps the existing Bicep unchanged,
-including its model/capacity defaults. String parameters can be overridden with
+(rerun after DNS/RBAC propagation). azd uses the standard layout: `infra/main.bicep` is a
+subscription-scope wrapper that creates the resource group and calls the unchanged
+resource-group template `infra/resources.bicep` with its model/capacity defaults.
+String parameters can be overridden with
 `AZURE_DEPLOYMENT_NAME` and `AZURE_PRINCIPAL_TYPE` (default `User`).
 Use a separate environment name if the old deployment flow already owns
 `rg-foundry-structured-outputs-demo`; do not mix lifecycle tools for one group.
@@ -63,7 +66,7 @@ RG=foundry-lab16
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --name lab16 -g "$RG" --template-file infra/main.bicep \
+az deployment group create --name lab16 -g "$RG" --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab16 --query properties.outputs.endpoint.value -o tsv)
@@ -77,7 +80,7 @@ dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
 # Live model requests (not part of offline validation):
 dotnet run --file demo.cs
-az bicep build --file infra/main.bicep --stdout >/dev/null
+az bicep build --file infra/resources.bicep --stdout >/dev/null
 ```
 
 No Azure provisioning or inference is performed by the offline tests.

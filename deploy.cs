@@ -31,7 +31,7 @@ internal static class DeployRunner
         ["SecurityExemption"] = "StorageAccountKeyAccess",
     };
 
-    private static readonly (string Output, string Variable)[] OptionalOutputs =
+    internal static readonly (string Output, string Variable)[] OptionalOutputs =
     [
         ("deployment", "AZURE_OPENAI_DEPLOYMENT"),
         ("reasoningDeployment", "AZURE_OPENAI_REASONING_DEPLOYMENT"),
@@ -173,6 +173,13 @@ internal static class DeployRunner
         }
 
         return demos;
+    }
+
+    // azd-enabled labs keep the resource-group template in infra/resources.bicep and a subscription wrapper in infra/main.bicep.
+    internal static string TemplatePath(DirectoryInfo demo)
+    {
+        var resources = Path.Combine(demo.FullName, "infra", "resources.bicep");
+        return File.Exists(resources) ? resources : Path.Combine(demo.FullName, "infra", "main.bicep");
     }
 
     internal static int DemoNumber(DirectoryInfo demo)
@@ -422,7 +429,7 @@ internal static class DeployRunner
         foreach (var demo in demos)
         {
             using var templateDocument = JsonDocument.Parse(execute(
-                ["az", "bicep", "build", "--file", Path.Combine(demo.FullName, "infra/main.bicep"), "--stdout"],
+                ["az", "bicep", "build", "--file", TemplatePath(demo), "--stdout"],
                 root,
                 true,
                 null));
@@ -451,7 +458,7 @@ internal static class DeployRunner
                 searchLocationApplied = true;
             }
 
-            execute(["az", "bicep", "lint", "--file", Path.Combine(demo.FullName, "infra/main.bicep")],
+            execute(["az", "bicep", "lint", "--file", TemplatePath(demo)],
                 root, false, null);
             execute(["dotnet", "build", Path.Combine(demo.FullName, "demo.cs")],
                 demo.FullName, false, null);
@@ -504,7 +511,7 @@ internal static class DeployRunner
             {
                 "az", "deployment", "group", "create", "--resource-group", group,
                 "--name", deploymentName, "--subscription", subscription,
-                "--template-file", Path.Combine(demo.FullName, "infra/main.bicep"),
+                "--template-file", TemplatePath(demo),
                 "--parameters", $"principalId={principal}", $"location={options.Location}",
             };
             if (extraParameters.TryGetValue(demo.Name, out var identityParameter))

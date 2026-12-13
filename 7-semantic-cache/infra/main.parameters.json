@@ -18,7 +18,7 @@
       "value": "${AZURE_EMBEDDING_DEPLOYMENT_NAME=text-embedding-3-small}"
     },
     "redisSku": {
-      "value": "${REDIS_SKU=Balanced_B0}"
+      "value": "${AZURE_REDIS_SKU=Balanced_B0}"
     },
     "scoreThreshold": {
       "value": "${AZURE_SCORE_THRESHOLD=0.15}"

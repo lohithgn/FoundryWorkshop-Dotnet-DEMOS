@@ -2,12 +2,11 @@
 name: foundry-hosted-agent
 infra:
   provider: bicep
-  path: infra/azd
 hooks:
   postprovision:
     posix:
       shell: sh
-      run: dotnet run --file ../tools/azd-hooks.cs -- postprovision
+      run: dotnet run --file ../tools/azd-hooks.cs -- postprovision '--run=--publish' '--live=--live-test'
     windows:
       shell: pwsh
-      run: dotnet run --file ../tools/azd-hooks.cs -- postprovision; exit $LASTEXITCODE
+      run: dotnet run --file ../tools/azd-hooks.cs -- postprovision '--run=--publish' '--live=--live-test'; exit $LASTEXITCODE
