@@ -34,6 +34,27 @@ To deploy, test and run the lab through the shared runner, from the repository r
 dotnet run --file deploy.cs -- --demo 43 --location eastus2
 ```
 
+## Deploy with azd
+
+Requires the .NET 10 SDK, Azure Developer CLI, Azure CLI, and a signed-in user
+with resource creation and role-assignment permissions. From this directory,
+create an azd environment and set the deployment location and signed-in user's
+object ID:
+
+```bash
+azd auth login
+azd env new agent-routines
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+dotnet run --file demo.cs -- --preflight
+dotnet run --file demo.cs
+```
+
+The subscription-scope template creates `rg-foundry-agent-routines-<env>` and
+the `postprovision` hook saves deployment outputs to `.azure/deployment.json`
+for the demo. `azd down` removes the provisioned resources.
+
 To deploy manually instead, from this lab directory:
 
 ```bash
