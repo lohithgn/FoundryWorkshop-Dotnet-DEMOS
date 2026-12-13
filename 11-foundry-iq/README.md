@@ -226,6 +226,12 @@ and endpoint names; don't replace the managed pipeline with local search.
 
 Use `azd down --purge` for the azd environment, or
 `az group delete --name "$RESOURCE_GROUP" --yes` for the manual group.
+If you deployed with the standalone helper (`deploy_lab.cs`), remove its
+ownership-checked group with:
+
+```bash
+dotnet run --file cleanup.cs -- --yes
+```
 
 - [Learn quickstart and source sample links](https://learn.microsoft.com/azure/search/search-get-started-agentic-retrieval)
 - [Foundry IQ overview](https://learn.microsoft.com/azure/foundry/agents/concepts/what-is-foundry-iq)
