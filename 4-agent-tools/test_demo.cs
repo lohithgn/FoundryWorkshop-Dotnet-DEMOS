@@ -10,7 +10,8 @@ var checks = new (string Name, Action Run)[]
     ("tool evidence is required and failures are visible", TestToolEvidence),
     ("attendee bounds fail before service calls", TestCli),
     ("hosted JavaScript function enforces price and input bounds", TestFunction),
-    ("Bicep hosting remains keyless and dedicated", TestInfrastructure)
+    ("Bicep hosting remains keyless and dedicated", TestInfrastructure),
+    ("azd wrapper exposes the lab deployment contract", TestAzdInfrastructure)
 };
 var failures = new List<string>();
 foreach (var (name, run) in checks)
@@ -101,7 +102,7 @@ static void TestFunction()
 static void TestInfrastructure()
 {
     if (!CanRun("az")) return;
-    var result = Run("az", ["bicep", "build", "--file", "infra/main.bicep", "--stdout"], LabDirectory());
+    var result = Run("az", ["bicep", "build", "--file", "infra/resources.bicep", "--stdout"], LabDirectory());
     Equal(0, result.ExitCode);
     using var document = JsonDocument.Parse(result.Output);
     var template = document.RootElement;
@@ -116,6 +117,47 @@ static void TestInfrastructure()
         .ToDictionary(item => item.GetProperty("name").GetString()!, item => item.GetProperty("value").GetString());
     Equal("managedidentity", settings["AzureWebJobsStorage__credential"]);
     True(!settings.ContainsKey("AzureWebJobsStorage") && !result.Output.Contains("listKeys(", StringComparison.Ordinal));
+}
+
+static void TestAzdInfrastructure()
+{
+    var lab = LabDirectory();
+    using var parameters = JsonDocument.Parse(File.ReadAllText(Path.Combine(lab, "infra/main.parameters.json")));
+    var values = parameters.RootElement.GetProperty("parameters");
+    Equal("${AZURE_ENV_NAME}", values.GetProperty("environmentName").GetProperty("value").GetString());
+    Equal("${AZURE_LOCATION}", values.GetProperty("location").GetProperty("value").GetString());
+    Equal("${AZURE_PRINCIPAL_ID}", values.GetProperty("principalId").GetProperty("value").GetString());
+    Equal("${AZURE_FUNCTION_LOCATION=westus2}", values.GetProperty("functionLocation").GetProperty("value").GetString());
+    if (!CanRun("az")) return;
+    var result = Run("az", ["bicep", "build", "--file", "infra/main.bicep", "--stdout"], lab);
+    Equal(0, result.ExitCode);
+    using var document = JsonDocument.Parse(result.Output);
+    var template = document.RootElement;
+    Contains("subscriptionDeploymentTemplate.json", template.GetProperty("$schema").GetString()!);
+    var resources = template.GetProperty("resources").EnumerateArray().ToArray();
+    var group = resources.Single(item => item.GetProperty("type").GetString() == "Microsoft.Resources/resourceGroups");
+    Contains("rg-foundry-agent-tools-", group.GetProperty("name").GetString()!);
+    var tags = group.GetProperty("tags");
+    Equal("Ignore", tags.GetProperty("SecurityControl").GetString());
+    Equal("StorageAccountKeyAccess", tags.GetProperty("SecurityExemption").GetString());
+    Equal("foundry-lab-script", tags.GetProperty("managedBy").GetString());
+    Equal("4-agent-tools", tags.GetProperty("lab").GetString());
+    Contains("environmentName", tags.GetProperty("azd-env-name").GetString()!);
+    var module = resources.Single(item => item.GetProperty("type").GetString() == "Microsoft.Resources/deployments");
+    var moduleParameters = module.GetProperty("properties").GetProperty("parameters");
+    foreach (var name in new[] { "location", "principalId", "functionLocation" })
+        Contains($"parameters('{name}')", moduleParameters.GetProperty(name).GetProperty("value").GetString()!);
+    var outputs = template.GetProperty("outputs");
+    foreach (var (name, source) in new[]
+    {
+        ("AZURE_OPENAI_ENDPOINT", "endpoint"),
+        ("AZURE_OPENAI_DEPLOYMENT", "deployment"),
+        ("FOUNDRY_PROJECT_ENDPOINT", "projectEndpoint"),
+        ("WORKSHOP_TOOL_ENDPOINT", "toolEndpoint")
+    })
+        Contains($".outputs.{source}.value", outputs.GetProperty(name).GetProperty("value").GetString()!);
+    True(outputs.TryGetProperty("AZURE_RESOURCE_GROUP", out _));
+    Equal(5, outputs.EnumerateObject().Count());
 }
 
 static void ValidateToolResponse(string? toolResult, string answer)
