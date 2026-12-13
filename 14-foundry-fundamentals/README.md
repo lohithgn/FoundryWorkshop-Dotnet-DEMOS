@@ -28,6 +28,27 @@ az cognitiveservices model list --location eastus2 -o table
 az cognitiveservices usage list --location eastus2 -o table
 ```
 
+## Deploy with azd
+
+Install the Azure Developer CLI and authenticate with `azd auth login`. Create
+an azd environment, set its location, and provide the object ID and type of the
+inference identity described above:
+
+```bash
+azd env new fundamentals
+azd env set AZURE_LOCATION eastus2
+PRINCIPAL_ID=$(az ad sp show --id "$WORKSHOP_INFERENCE_CLIENT_ID" --query id -o tsv)
+azd env set AZURE_PRINCIPAL_ID "$PRINCIPAL_ID"
+azd env set AZURE_PRINCIPAL_TYPE ServicePrincipal
+azd up
+```
+
+The subscription-scope template creates a dedicated resource group for the azd
+environment and provisions the lab resources inside it. The outputs populate
+`AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`,
+`FOUNDRY_PROJECT_ENDPOINT`, and `WORKSHOP_DENIED_ENDPOINT`; the postprovision
+hook also records deployment details in `.azure/deployment.json`.
+
 ## Deploy, run, test
 
 Run from this directory. Use a **dedicated** resource group and a fresh service
