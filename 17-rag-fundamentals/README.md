@@ -1,9 +1,5 @@
 # 17 — RAG fundamentals before Foundry IQ
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
-> app below. Any Python-era evidence in this README is historical and does not validate
-> the .NET port.
-
 The application chunks three synthetic documents, calls a real Foundry-hosted embedding
 deployment, uploads vectors to **real Azure AI Search**, retrieves evidence, then calls
 the Foundry-hosted chat deployment. No managed IQ, local vector approximation, API keys,
@@ -19,7 +15,9 @@ must offer `gpt-4.1-mini` version `2025-04-14` (GlobalStandard) and
 `text-embedding-3-small` version `1` (Standard), with quota for capacity 10 each.
 Check regional availability/quota before deploying; adjust the Bicep model/SKU if needed.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 Install the Azure Developer CLI and authenticate with both Azure CLI and azd. From this
 directory, create an azd environment and set the signed-in user's object ID:
@@ -28,6 +26,7 @@ directory, create an azd environment and set the signed-in user's object ID:
 az login
 azd auth login
 azd env new rag-fundamentals
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 ```
@@ -37,25 +36,32 @@ region, set `AZURE_SEARCH_LOCATION` before provisioning:
 
 ```sh
 azd env set AZURE_SEARCH_LOCATION westus2
+```
+
+```sh
 azd up
-eval "$(azd env get-values)"
-dotnet run --file demo.cs
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 The postprovision hook records deployment outputs in `.azure/deployment.json`. The
-subscription-scope template creates the lab resource group and deploys the resources
-within it.
+subscription-scope template creates `rg-foundry-rag-fundamentals-<environment>`
+and deploys the resources within it.
 
 If Search provisioning returns `InsufficientResourcesAvailable`, keep the model
-resource's existing region and retry the same deployment with
-`--parameters principalId="$PRINCIPAL_ID" location=eastus2 searchLocation=westus2`.
+resource's existing region and retry after setting `AZURE_SEARCH_LOCATION` as above.
 `searchLocation` defaults to `location`; changing it does not move an existing Search
 service. Choose an available region from the
 [Search regions list](https://learn.microsoft.com/azure/search/search-region-support).
 Cross-region retrieval can add latency and data-transfer charges. Do not change the
 model account's location after it has been created.
 
-From this directory:
+From the repository root, run `dotnet run --file deploy.cs -- --demo 17`.
+
+### Manual az (fallback)
+
+From this directory, optionally add `searchLocation=westus2` to the deployment
+parameters to place Search in a different region.
 
 ```sh
 az login
@@ -73,12 +79,11 @@ export AZURE_OPENAI_ENDPOINT=$(jq -r '.endpoint.value' .azure/outputs.json)
 export AZURE_OPENAI_DEPLOYMENT=$(jq -r '.deployment.value' .azure/outputs.json)
 export AZURE_OPENAI_EMBEDDING_DEPLOYMENT=$(jq -r '.embeddingDeployment.value' .azure/outputs.json)
 export AZURE_SEARCH_ENDPOINT=$(jq -r '.searchEndpoint.value' .azure/outputs.json)
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
+```
+
+## Run
+
+```sh
 # Live model and Azure AI Search operations (not part of offline validation):
 dotnet run --file demo.cs
 ```
@@ -119,15 +124,15 @@ Application: chunking, labels, embedding orchestration, prompts, citation checks
 Foundry model inference: embeddings and chat generation.
 Search: durable index, keyword/vector ranking and hybrid fusion.
 
-## Offline tests and Bicep validation
+## Local validation
 
 The .NET 10 SDK and restored packages are required; Azure credentials and live
 service access are not needed for these unit tests:
 
 ```sh
 dotnet run --file test_demo.cs
-mkdir -p .azure
-az bicep build --file infra/main.bicep --stdout > .azure/template.json
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 ```
 
 Tests cover lossless chunking, labeled metrics, distinct retrieval modes, citation
@@ -150,7 +155,7 @@ and after the run confirmed no new indexes remained. The historical live run abo
 the .NET offline harness is validated separately. Evidence is retained in ignored `.azure/live-2026-10-26.log` and
 `.azure/live-2026-10-26.json`.
 
-## Costs and cleanup
+## Costs
 
 Basic Search charges continuously for one replica/partition, including when idle.
 The run embeds the corpus twice plus four questions and makes 24 small chat calls;
@@ -163,12 +168,11 @@ different deployment type. Use only the bundled synthetic documents/questions.
 
 Each run creates unique indexes and removes them in `finally`; an interrupted process
 may leave an index, and deleting indexes does **not** stop Search charges.
-Delete the dedicated resource group to stop resource charges:
 
-```sh
-az group delete --name "$RG" --yes --no-wait
-rm -rf .azure
-```
+## Cleanup
+
+Run `azd down --purge` for the azd path, or
+`az group delete --name "$RG" --yes` for the manual path, to stop resource charges.
 
 ## Verified API references
 

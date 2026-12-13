@@ -1,9 +1,5 @@
 # 15 — Repeatable model selection
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
-> app below. Any Python-era evidence in this README is historical and does not validate
-> the .NET port.
-
 Run the **same six labeled synthetic support tickets** against GPT-4.1-mini,
 GPT-4.1, and actual Azure **Model Router**, three times each. There is no local
 router stand-in and no fabricated live success. Default run: **54 requests**.
@@ -21,27 +17,6 @@ registration object ID or client ID. Ensure `DefaultAzureCredential` actually
 selects that workload identity; changing the Bicep principal does not configure
 local authentication.
 
-## Deploy with azd
-
-From this directory, sign in and create an azd environment. Set the principal
-ID to the signed-in user's object ID, or set `AZURE_PRINCIPAL_TYPE` to
-`ServicePrincipal` and use the service principal object ID for an application.
-The deployment uses `eastus2` by default; set `AZURE_LOCATION` to another
-available region if needed.
-
-```bash
-az login
-azd auth login
-azd env new model-benchmark
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-```
-
-`azd up` provisions the resource group and model deployments, then runs the
-postprovision hook to write `.azure/deployment.json`. To remove the deployment,
-run `azd down`.
-
 From this directory, check availability **before** deployment:
 
 ```bash
@@ -57,6 +32,41 @@ Router has its own region/access/quota restrictions; change `location` and
 `routerVersion` only to an available combination. Do not silently substitute a
 different model if a deployment fails.
 
+## Deploy
+
+### azd (primary)
+
+From this directory, sign in and create an azd environment. Set the principal
+ID to the signed-in user's object ID, or set `AZURE_PRINCIPAL_TYPE` to
+`ServicePrincipal` and use the service principal object ID for an application.
+The deployment uses `eastus2` by default; set `AZURE_LOCATION` to another
+available region if needed.
+
+```bash
+az login
+azd auth login
+azd env new model-benchmark
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+`azd up` provisions the resource group and model deployments, then runs the
+postprovision hook to write `.azure/deployment.json`. The resource group is
+`rg-foundry-model-benchmark-<environment>`. Override the router version with
+`azd env set AZURE_ROUTER_VERSION "<version>"` if needed.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 15`.
+
+### Manual az (fallback)
+
+From this directory, use `principalType=ServicePrincipal` with the service
+principal object ID for an application, and pass `routerVersion=<version>` if
+the default is unavailable.
+
 ```bash
 RG=foundry-lab15
 LOCATION=eastus2
@@ -67,15 +77,21 @@ az deployment group create --name lab15 -g "$RG" --template-file infra/resources
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab15 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab15 --query properties.outputs.deployment.value -o tsv)
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
+```
+
+## Run
+
+```bash
 # Live benchmark requests (not part of offline validation):
 dotnet run --file demo.cs
+```
+
+## Local validation
+
+```bash
 az bicep build --file infra/main.bicep --stdout >/dev/null
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+dotnet run --file test_demo.cs
 ```
 
 Tests are offline; they check labeled scoring, invalid schemas, refusal,
@@ -147,7 +163,7 @@ threshold as well as latency/cost. Six synthetic tickets cannot establish
 production quality, robustness, or a universal ranking. Cached prompts,
 deployment load, model updates, and router decisions affect results.
 
-## Contracts, limitations, cleanup
+## Contracts, limitations
 
 Inputs: `principalId`, `location`. Outputs: `endpoint`, `deployment`
 (`benchmark-mini`), `alternateDeployment` (`benchmark-full`), `routerDeployment`
@@ -157,9 +173,10 @@ with `AZURE_OPENAI_ALTERNATE_DEPLOYMENT` and `AZURE_OPENAI_ROUTER_DEPLOYMENT`.
 All three deployments consume quota; GlobalStandard is not a regional-processing
 guarantee. Public networking is enabled. No Azure work is done by offline tests.
 
-```bash
-az group delete --name "$RG" --yes --no-wait
-```
+## Cleanup
+
+Run `azd down --purge` for the azd path, or
+`az group delete --name "$RG" --yes` for the manual path.
 
 ## Official sources
 
