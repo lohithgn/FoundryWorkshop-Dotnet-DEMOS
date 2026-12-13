@@ -34,6 +34,35 @@ This is a public Azure workshop setup, not a production networking design.
 
 ## 1. Deploy
 
+### Deploy with azd
+
+Install the [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
+sign in with `azd auth login`, and run the following from this folder:
+
+```bash
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd up
+```
+
+Provisioning creates a dedicated resource group and exports the endpoint and
+deployment name to the azd environment. Load them before running the demo:
+
+```bash
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
+
+Use `azd down` to remove the resources when finished. Provisioning and inference
+incur Azure charges. The post-provision hook requires the shared
+`tools/azd-hooks.cs` from the azd migration pilot.
+
+### Other deployment options
+
+The repository runner requires the shared azd migration pilot's support for
+`resources.bicep`. Until that support is present, use the lab-local helper or
+the manual deployment below instead.
+
 To deploy, install dependencies, and run local tests plus this live demo in one
 command, run `dotnet run --file deploy.cs -- --demo 1` from the repository root. Omitting
 `--demo 1` selects every discovered lab, including billable training/evaluation
@@ -71,7 +100,7 @@ az group create --name "$RESOURCE_GROUP" --location "$LOCATION" --tags SecurityC
 az deployment group create \
   --resource-group "$RESOURCE_GROUP" \
   --name model-router-demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show \
@@ -159,6 +188,8 @@ From this folder, with the dependencies installed:
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs

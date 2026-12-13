@@ -41,7 +41,7 @@ static async Task<int> MainAsync(string[] arguments)
         throw new ArgumentException("--prefix must contain 1-50 letters, numbers, underscores, or hyphens.");
     var lab = Environment.CurrentDirectory;
     var labName = Path.GetFileName(lab.TrimEnd(Path.DirectorySeparatorChar));
-    foreach (var required in new[] { "infra/main.bicep", "demo.cs", "test_demo.cs" })
+    foreach (var required in new[] { "infra/resources.bicep", "demo.cs", "test_demo.cs" })
         if (!File.Exists(Path.Combine(lab, required))) throw new ArgumentException($"Missing lab input: {required}");
     var statePath = Path.Combine(lab, ".azure", "lab-deployment.json");
     var accountArgs = new List<string> { "account", "show", "-o", "json" };
@@ -94,8 +94,8 @@ static async Task<int> MainAsync(string[] arguments)
 
         state["stage"] = "deployment";
         WriteState();
-        var compiledText = Run("az", ["bicep", "build", "--file", Path.Combine(lab, "infra/main.bicep"), "--stdout"], lab, capture: true);
-        Run("az", ["bicep", "lint", "--file", Path.Combine(lab, "infra/main.bicep")], lab);
+        var compiledText = Run("az", ["bicep", "build", "--file", Path.Combine(lab, "infra/resources.bicep"), "--stdout"], lab, capture: true);
+        Run("az", ["bicep", "lint", "--file", Path.Combine(lab, "infra/resources.bicep")], lab);
         using var compiled = JsonDocument.Parse(compiledText);
         var providers = compiled.RootElement.GetProperty("resources").EnumerateArray()
             .Select(resource => resource.GetProperty("type").GetString()!.Split('/')[0])
@@ -107,7 +107,7 @@ static async Task<int> MainAsync(string[] arguments)
         Run("az", ["group", "create", "--name", group, "--location", location, "--tags", .. tags, .. scope, "-o", "none"], lab);
         var outputText = Run("az", [
             "deployment", "group", "create", "--resource-group", group, "--name", name,
-            .. scope, "--template-file", Path.Combine(lab, "infra/main.bicep"), "--parameters",
+            .. scope, "--template-file", Path.Combine(lab, "infra/resources.bicep"), "--parameters",
             $"principalId={principalId}", $"location={location}", "--query", "properties.outputs", "-o", "json"
         ], lab, capture: true);
         state["outputs"] = JsonNode.Parse(outputText);
