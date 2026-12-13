@@ -104,6 +104,23 @@ Publisher for trace ingestion, plus Reader on Application Insights and Log
 Analytics Reader on its workspace for service-side trace access. No Azure credentials are stored in the repository
 or sent to the browser.
 
+## Deploy with azd
+
+From this directory, sign in and provision the lab:
+
+```bash
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd up
+```
+
+The postprovision hook writes `.azure/deployment.json` for the demo. Then run
+`dotnet run --file demo.cs -- --setup` and `dotnet run --file demo.cs -- --live-test`
+or start the UI as described below. These commands create billable resources and
+invoke paid services. Remove the azd environment's resources with `azd down`.
+The shared azd hook must be available at `../tools/azd-hooks.cs`.
+
 ## Deploy and test
 
 From this directory:
