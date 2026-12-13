@@ -1,9 +1,5 @@
 # 18 · Agent tracing: find a slow tool and a failed tool
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
-> app below. Any Python-era evidence in this README is historical and does not validate
-> the .NET port.
-
 [Feature backlog](../BACKLOG.md#f018---microsoft-foundry-agent-tracing)
 
 A deliberately small, scripted pricing agent executes a real pricing function and
@@ -11,7 +7,25 @@ a real Azure OpenAI request. Each of three runs exports a parent orchestration
 span, a tool span, and a model span through the supported OpenTelemetry SDK and
 Azure Monitor trace exporter. It is not an automatic model-selected tool loop.
 
-## Deploy with azd
+## Prerequisites
+
+.NET 10 SDK, Azure CLI with Bicep, `az login`, a subscription with `gpt-4.1-mini` quota in
+`eastus2` (or override `location`), and permission to create resources and role
+assignments. No API keys. Run commands from this directory.
+
+Register the required providers:
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+az provider register --namespace Microsoft.CognitiveServices --wait
+az provider register --namespace Microsoft.Insights --wait
+az provider register --namespace Microsoft.OperationalInsights --wait
+```
+
+## Deploy
+
+### azd (primary)
 
 Install the Azure Developer CLI and authenticate with Azure. From this directory,
 create an azd environment and set its location and the object ID of the identity
@@ -20,43 +34,40 @@ that will receive the lab's roles:
 ```bash
 az login
 azd auth login
-azd env new
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-dotnet run --file demo.cs
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 For a service principal, set `AZURE_PRINCIPAL_ID` to its service principal object
 ID and `AZURE_PRINCIPAL_TYPE` to `ServicePrincipal`. The postprovision hook writes
 the deployment outputs to `.azure/deployment.json`; the demo reads the
 Application Insights connection string from that file when it is not set in the
-environment. `azd down` removes the provisioned resources.
+environment. The resource group is `rg-foundry-agent-tracing-<environment-name>`.
 
-## Prerequisites / deploy
+From the repository root, run `dotnet run --file deploy.cs -- --demo 18` to use the root runner.
 
-.NET 10 SDK, Azure CLI with Bicep, `az login`, a subscription with `gpt-4.1-mini` quota in
-`eastus2` (or override `location`), and permission to create resources and role
-assignments. No API keys. Run commands from this directory.
+### Manual az (fallback)
 
 ```bash
-az login
-az account set --subscription "<subscription-id>"
-az provider register --namespace Microsoft.CognitiveServices --wait
-az provider register --namespace Microsoft.Insights --wait
-az provider register --namespace Microsoft.OperationalInsights --wait
 az group create -n lab18-tracing -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g lab18-tracing -n lab18 -f infra/resources.bicep \
+az deployment group create -g lab18-tracing -n lab18 --template-file infra/resources.bicep \
   -p principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.endpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.deployment.value -o tsv)"
 export APPLICATIONINSIGHTS_CONNECTION_STRING="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.applicationInsightsConnectionString.value -o tsv)"
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
+```
+
+For a workload identity, add `principalType=ServicePrincipal` to the manual
+deployment parameters and supply its service principal object ID.
+
+## Run
+
+```bash
 # Live inference and Azure Monitor export (not part of offline validation):
 dotnet run --file demo.cs
 ```
@@ -147,8 +158,10 @@ processing may leave the account region. Public endpoints are a workshop default
 
 ## Cleanup
 
+Use `azd down --purge` for the azd environment, or delete the manual resource group:
+
 ```bash
-az group delete -n lab18-tracing --yes --no-wait
+az group delete --name lab18-tracing --yes
 ```
 
 Delete the root runner's actual resource group instead if used. Remove local

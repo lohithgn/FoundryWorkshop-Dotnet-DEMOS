@@ -30,30 +30,35 @@ DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-re
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
 ```
 
-## Deploy and run
+## Deploy
 
 Requires the .NET 10 SDK, Azure CLI/Bicep, resource/role-assignment permissions,
 `gpt-4.1-mini` quota, structured outputs support, and Content Safety Prompt Shields
 availability in your selected region. Uses Entra ID, public endpoints, no keys.
+Register the `Microsoft.CognitiveServices` provider before either deployment path.
 
-### Deploy with azd
+### azd (primary)
 
 From this directory, install the Azure Developer CLI and run:
 
 ```bash
 azd auth login
 azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-eval "$(azd env get-values)"
-dotnet run --file demo.cs
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 `azd up` creates a resource group and the lab resources. The post-provision hook
-writes `.azure/deployment.json` for the workshop runner. Use `azd down` to remove
-the resources when finished. The deployment assigns roles to a signed-in user.
+writes `.azure/deployment.json` for the workshop runner. The resource group is
+`rg-foundry-prompt-injection-<environment-name>`. The deployment assigns roles to a signed-in user.
 
-### Deploy with Azure CLI
+From the repository root, run `dotnet run --file deploy.cs -- --demo 22` to use the root runner.
+
+### Manual az (fallback)
 
 ```bash
 az login
@@ -69,11 +74,12 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.deployment.value -o tsv)"
 export CONTENT_SAFETY_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.contentSafetyEndpoint.value -o tsv)"
-mkdir -p .dotnet-home
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
 ```
+
+## Run
+
+Run `DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore`
+after the restore and build steps above and deployment.
 
 The C# run shows the two raw sources, Prompt Shields' actual
 classifications, raw baseline
@@ -92,7 +98,7 @@ must equal the projected fact, not merely parse as JSON. No booking/write tool
 is available, so generated text cannot authorize an action. See lab 20 for an
 application-enforced approval gate.
 
-## Limits, tests, and cleanup
+## Limits and tests
 
 Projection works here because a toy record has one strictly defined field.
 It is not a general sanitizer for arbitrary documents, nor proof that the
@@ -104,10 +110,7 @@ false positives and false negatives remain possible.
 ```bash
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
 az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
-az group delete -n "$RG" --yes
 ```
 
 The C# harness covers the Azure CLI scope, Prompt Shields API version/request/response
@@ -122,6 +125,14 @@ Cognitive Services OpenAI User for inference and Cognitive Services User for
 Content Safety. GlobalStandard processing may leave the account region.
 Allow RBAC propagation after deployment. No tenant objects or durable source
 data are created.
+
+## Cleanup
+
+Use `azd down --purge` for the azd environment, or delete the manual resource group:
+
+```bash
+az group delete --name "$RG" --yes
+```
 
 - [Prompt Shields quickstart](https://learn.microsoft.com/azure/ai-services/content-safety/quickstart-jailbreak)
 - [Tool trust boundaries](https://learn.microsoft.com/azure/foundry/agents/concepts/tool-best-practice)
