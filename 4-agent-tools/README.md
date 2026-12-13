@@ -5,7 +5,7 @@ The agent discovers a tool through **Foundry Toolbox**, calls a deployed
 **Azure Function**, and explains the returned price: USD 25 per attendee,
 USD 300 total. The script prints the real tool result before the answer.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Historical live
+> Historical live
 > results below are Python-era evidence and do not validate the .NET port; no .NET
 > live Azure validation is claimed.
 
@@ -51,19 +51,22 @@ API reported P0v3 capacity. Validate deployment, not just the quota listing.
 
 ## Deploy
 
-### Deploy with azd
+### azd (primary)
 
 Install the [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
 then from this folder:
 
 ```bash
+az login
 azd auth login
 azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd env set AZURE_FUNCTION_LOCATION westus2 # Optional; this is the default.
 azd up
-eval "$(azd env get-values)" # Bash/Zsh
-dotnet run --file demo.cs
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a # Bash/Zsh
 ```
 
 Select a subscription and sign in as a user with resource-creation and
@@ -71,26 +74,12 @@ role-assignment permissions. `azd up` creates billable resources in
 `rg-foundry-agent-tools-<environment-name>` and exports the deployment outputs.
 Run the demo from this folder so it can read `openapi.json`. The post-provision
 hook records deployment outputs in `.azure/deployment.json` for the root runner.
-Use `azd down` to delete the azd environment's resources when finished; the
-lab-local `cleanup.cs` manages only deployments made by `deploy_lab.cs`.
 
-### Deploy with Azure CLI or the lab helper
+From the repository root, run `dotnet run --file deploy.cs -- --demo 4`.
+
+### Manual az (fallback)
 
 From this folder in Bash/Zsh:
-
-Alternatively, the lab-local .NET deploy helper creates billable resources, runs
-the offline tests, and performs a live toolbox/tool call. Use only with separate
-authorization; `--help` is safe and performs no Azure calls.
-
-```bash
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file deploy_lab.cs -- --subscription YOUR_SUBSCRIPTION_ID --location eastus2
-dotnet run --file cleanup.cs -- --help
-dotnet run --file cleanup.cs
-```
-
-Cleanup prompts for the full recorded resource-group name; use `--yes` only for
-separately authorized unattended cleanup.
 
 ```bash
 az login
@@ -103,7 +92,7 @@ PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" \
   --name agent-tools-demo --template-file infra/resources.bicep \
-  --parameters principalId="$PRINCIPAL_ID" location=eastus2
+  --parameters principalId="$PRINCIPAL_ID" location=eastus2 functionLocation=westus2
 
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show \
   --resource-group "$RESOURCE_GROUP" --name agent-tools-demo \
@@ -117,7 +106,7 @@ export WORKSHOP_TOOL_ENDPOINT="$(az deployment group show \
 ```
 
 If Graph access is blocked, supply your user's object ID directly. Model
-name/version, deployment name, and capacity are parameters if quota or access
+name/version, deployment name, and capacity are manual template parameters if quota or access
 requires a different tool-capable model. The `functionLocation` parameter
 defaults to `westus2` independently of the Foundry `location`. Function App,
 App Service plan, and storage share that region. To change it, choose a region
@@ -149,22 +138,14 @@ this demo and passes both endpoint outputs automatically.
 4. Explain that the business rule runs in Azure, not in the model or local Python;
    the toolbox provides a reusable, managed tool-discovery surface.
 
-## Validate and troubleshoot
+## Local validation
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet run --file deploy_lab.cs -- --help
-dotnet restore cleanup.cs
-dotnet build cleanup.cs --no-restore
-dotnet run --file cleanup.cs -- --help
 ```
 
 Tests use offline Foundry/MCP fixtures. When Node.js is installed, they also execute the
@@ -202,8 +183,8 @@ the error is surfaced; remove the printed toolbox version or delete the group.
 
 ## Cleanup
 
-The temporary toolbox version is removed automatically. Delete all persistent
-infrastructure only by deleting the dedicated resource group:
+The temporary toolbox version is removed automatically. Run `azd down --purge`
+for the azd environment, or delete the dedicated manual resource group:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes

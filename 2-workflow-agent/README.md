@@ -8,9 +8,9 @@ A 3-minute terminal demo: a **writer** drafts a workshop invitation, then an
 Microsoft Agent Framework runs the sequential workflow locally; Microsoft Foundry
 runs the model inference. This is not a portal-authored or hosted workflow.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow.
+## Deploy
 
-## Deploy with azd
+### azd (primary)
 
 From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
@@ -22,9 +22,8 @@ azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
-dotnet run --file demo.cs
-azd down --purge
 ```
 
 In PowerShell, set the principal with
@@ -45,36 +44,13 @@ quota is available in the chosen region.
 live demo run. There are no automatic DNS/RBAC retries; rerun after propagation.
 Use a different environment if the classic flow already owns
 `rg-foundry-workflow-agent-demo`; do not mix lifecycle tools on one group.
-`azd down --purge` deletes this environment's resources.
+The azd resource group is `rg-foundry-workflow-agent-<env>`.
 
-## Infrastructure and prerequisites
+From the repository root, run `dotnet run --file deploy.cs -- --demo 2`.
 
-The standalone Bicep template creates a Foundry account, project, `gpt-4.1-mini`
-Global Standard deployment (`2025-04-14`), and Foundry User role for the presenter.
-API keys are disabled; authentication uses the same interactive `az login` user.
-
-Requires the .NET 10 SDK, Azure CLI with Bicep, model access/quota in **East US 2**,
-and permissions to create resources and assign roles. Contributor alone is not
-enough to assign roles. Public endpoints and Global Standard processing make
-this a workshop setup, not a production networking or data-residency design.
-
-## Deploy
+### Manual az (fallback)
 
 Run from this folder in Bash/Zsh:
-
-The lab-local .NET deploy helper is an alternative to the manual steps below. It
-creates billable resources, runs the offline tests, then runs live inference; use
-it only with separate authorization. `--help` is safe and performs no Azure calls.
-
-```bash
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file deploy_lab.cs -- --subscription YOUR_SUBSCRIPTION_ID --location eastus2
-dotnet run --file cleanup.cs -- --help
-dotnet run --file cleanup.cs
-```
-
-Cleanup prompts for the full recorded resource-group name; use `--yes` only for
-separately authorized unattended cleanup.
 
 ```bash
 az login
@@ -99,6 +75,17 @@ If Graph access is restricted, use your administrator-provided user object ID.
 Model name, version, deployment name, and capacity are Bicep parameters if the
 default model is unavailable in your subscription. Match the name and version.
 
+## Infrastructure and prerequisites
+
+The standalone Bicep template creates a Foundry account, project, `gpt-4.1-mini`
+Global Standard deployment (`2025-04-14`), and Foundry User role for the presenter.
+API keys are disabled; authentication uses the same interactive `az login` user.
+
+Requires the .NET 10 SDK, Azure CLI with Bicep, model access/quota in **East US 2**,
+and permissions to create resources and assign roles. Contributor alone is not
+enough to assign roles. Public endpoints and Global Standard processing make
+this a workshop setup, not a production networking or data-residency design.
+
 ## Run
 
 ```bash
@@ -121,23 +108,20 @@ Alternatively, use `--project-endpoint` and `--deployment`. To deploy and run
 There are two model requests per run, with usage charges. Nothing is booked,
 sent, or published. The workflow and agents exist only in the local process.
 
-## Validate and troubleshoot
+## Local validation
 
 ```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet run --file deploy_lab.cs -- --help
-dotnet restore cleanup.cs
-dotnet build cleanup.cs --no-restore
-dotnet run --file cleanup.cs -- --help
 ```
 
 Tests are offline; Azure deployment and inference require a separate live run.
+
+## Troubleshooting
+
 For 403, check the signed-in identity and allow several minutes for RBAC
 propagation. For 404, use **projectEndpoint**, not the account's OpenAI endpoint,
 and check the deployment name. For deployment/quota errors or 429, check regional
@@ -146,7 +130,8 @@ errors fail explicitly rather than producing a substitute answer.
 
 ## Cleanup
 
-Delete only the dedicated resource group:
+Use `azd down --purge` for the azd environment, or delete only the dedicated
+manual resource group:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes

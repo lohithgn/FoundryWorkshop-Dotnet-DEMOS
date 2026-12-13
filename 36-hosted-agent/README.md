@@ -13,7 +13,9 @@ agent identity, and routes requests through an authenticated Invocations endpoin
 using container protocol **2.0.0**. There is no legacy application deployment or
 local workflow fallback. The sample is framework-independent custom code.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 From this lab folder, with .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
@@ -25,9 +27,8 @@ azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
-dotnet run --file demo.cs
-azd down --purge
 ```
 
 In PowerShell, set the principal with
@@ -48,18 +49,46 @@ Use a user principal and register the CognitiveServices, ContainerRegistry,
 OperationalInsights, and Insights resource providers beforehand. Hosted runtime
 and model availability depend on the subscription/region.
 
-azd uses the standard layout: `infra/main.bicep` is a subscription-scope wrapper
+The resource group is `rg-foundry-hosted-agent-<environment-name>`. azd uses
+the standard layout: `infra/main.bicep` is a subscription-scope wrapper
 that creates the resource group and calls the unchanged resource-group template
 `infra/resources.bicep` (`deploy_lab.cs` deploys that file directly). `AZURE_DEPLOYMENT_NAME` overrides the
 model deployment name. Select a different azd environment if the old flow already
 owns `rg-foundry-hosted-agent-demo`; never mix lifecycle tools on one group.
-`azd down --purge` removes the Azure environment, but local files under `.azure/`
-remain; the next provision refreshes deployment metadata.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 36`.
+
+### Manual az (fallback)
+
+From this lab directory, after registering the providers listed above:
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+RG=rg-foundry-hosted-agent-demo
+az group create --name "$RG" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+OUTPUTS="$(az deployment group create --resource-group "$RG" --name hosted-agent-demo \
+  --template-file infra/resources.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 \
+  --query properties.outputs -o json)" &&
+mkdir -p .azure &&
+printf '{"subscription":"%s","resourceGroup":"%s","outputs":%s}\n' \
+  "$(az account show --query id -o tsv)" "$RG" "$OUTPUTS" > .azure/deployment.json
+```
+
+Optionally add `deploymentName="<model-deployment-name>"` to the parameters.
+Run `dotnet run --file demo.cs -- --publish` to publish the hosted version,
+then `dotnet run --file demo.cs -- --live-test` to run the paid live gate.
+
+The standalone alternative is `dotnet run --file deploy_lab.cs -- --prefix rg-foundry`;
+it provisions, publishes, and runs live tests. Its default prefix is
+`rg-foundry-student`, and it refuses to reuse a group without its
+`.azure/lab-deployment.json` ownership record and matching `managedBy`/`lab`
+tags. Do not pre-create a group for the standalone runner or mix lifecycle tools.
 
 ## .NET 10 file-based apps
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
-> Azure validation is claimed.
+No .NET live Azure validation is claimed.
 
 Requires the .NET 10 SDK. The `.cs` files are independent .NET 10 file-based applications; no project
 or solution file is used. The C# runtime uses the official
@@ -69,28 +98,6 @@ the platform call ID and client headers, and uses `DefaultAzureCredential` for
 model access. Offline regression tests exercise bounded UI and runtime body reads
 (including unknown content length), request bounds, exact tool/response schemas,
 pricing, durable session state, hashed user isolation, and session-ID validation.
-
-From this directory, the exact offline restore/build/test and safe CLI checks are:
-
-```bash
-mkdir -p .dotnet-tmp
-export TMPDIR="$PWD/.dotnet-tmp"
-trap 'rm -rf "$PWD/.dotnet-artifacts" "$PWD/.dotnet-tmp"' EXIT
-dotnet restore demo.cs
-dotnet restore deploy_lab.cs
-dotnet restore ui.cs
-dotnet restore test_demo.cs
-dotnet restore runtime/agent.cs
-dotnet build demo.cs --no-restore
-dotnet build deploy_lab.cs --no-restore
-dotnet build ui.cs --no-restore
-dotnet build test_demo.cs --no-restore
-dotnet build runtime/agent.cs --no-restore
-dotnet run --file test_demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file ui.cs -- --help
-```
 
 `dotnet run --file runtime/agent.cs` starts the authenticated server and should
 only be used inside a properly configured hosted container; it is not an offline
@@ -148,32 +155,6 @@ Azure builds the Linux/AMD64 image using ACR Tasks: **local Docker is not needed
 No API keys, registry admin credentials, or user tokens are baked into the image.
 The browser never receives an Azure access token.
 
-## Deploy and test
-
-From this directory:
-
-```bash
-dotnet run --file deploy_lab.cs -- --prefix rg-foundry
-```
-
-Only resource group **rg-foundry-hosted-agent-demo** is deployed. The command
-compiles/deploys the Bicep template, runs unit tests, builds a uniquely tagged
-container, creates and routes a hosted version, and runs live tests.
-To provision infrastructure without publishing, use `--infra-only`.
-The shared standalone-runner default prefix is `rg-foundry-student`; use the
-explicit prefix above to reproduce the presenter's deployment.
-
-The standalone wrapper records ownership in `.azure/lab-deployment.json` and
-requires matching `managedBy`/`lab` group tags before reusing a group. It refuses
-an unrecorded group, even if a separate root-runner deployment created it.
-Do not pre-create the reference group below before running the wrapper.
-
-The equivalent tagged resource-group creation command is:
-
-```bash
-az group create --name rg-foundry-hosted-agent-demo --location eastus2 --tags managedBy=foundry-lab-script lab=36-hosted-agent SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-```
-
 To retest the persistent deployed version without rebuilding:
 
 ```bash
@@ -224,17 +205,32 @@ wrong pricing, missing state isolation, or absent telemetry fails the live gate.
 The sample doesn't prove cross-user authorization, scale under load, or automatic
 state recovery after idling; those are outside this small exercise.
 
-## Cost and cleanup
+## Cost
 
 Paid resources include model tokens, hosted runtime compute/session storage,
 ACR Basic and cloud builds, and Azure Monitor ingestion/retention. Resources remain
 deployed for presentation; idle behavior is not a hard spending cap.
 
-After stopping the local UI, delete **only this lab's** group when finished:
+## Local validation
+
+From this lab directory:
 
 ```bash
-az group delete --name rg-foundry-hosted-agent-demo --yes --no-wait
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+dotnet run --file test_demo.cs
 ```
+
+## Cleanup
+
+After stopping the local UI, run `azd down --purge` for the azd environment,
+or delete **only this lab's** manual group:
+
+```bash
+az group delete --name rg-foundry-hosted-agent-demo --yes
+```
+
+Local files under `.azure/` remain; the next provision refreshes deployment metadata.
 
 References:
 [Hosted agents](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents),

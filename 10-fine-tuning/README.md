@@ -2,7 +2,7 @@
 
 ## .NET 10 file-based apps
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
+> .NET 10 file-based C# is the lab workflow. Python-era
 > evidence below is historical and does not validate the .NET port; no .NET live
 > Azure validation is claimed.
 
@@ -14,10 +14,6 @@ dotnet restore demo.cs
 dotnet build demo.cs
 dotnet restore polish_demo.cs
 dotnet build polish_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs
-dotnet restore cleanup.cs
-dotnet build cleanup.cs
 dotnet restore test_demo.cs
 dotnet build test_demo.cs
 dotnet restore test_polish_demo.cs
@@ -28,14 +24,12 @@ dotnet run --file demo.cs -- --job-id "<job-id>" --wait
 dotnet run --file polish_demo.cs -- --help
 dotnet run --file polish_demo.cs -- --stage prepare --output .azure/my-polish-run
 dotnet run --file polish_demo.cs -- --stage compare --output .azure/my-polish-run
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file cleanup.cs -- --help
 ```
 
 Set `AZURE_OPENAI_ENDPOINT` and authenticate with `az login` before running the
 managed demo. Running without `--job-id` uploads the training file and submits a
-new **paid** job. `deploy_lab.cs` provisions billable Azure resources and runs
-that live demo; do not invoke it without authorization and quota. The offline
+new **paid** job. Provisioning creates billable Azure resources; do not run the
+live demo without authorization and quota. The offline
 regression harnesses need no Azure credentials:
 
 ```bash
@@ -92,7 +86,7 @@ The template creates one keyless Foundry account, a base `gpt-4.1-mini`
 Foundry User RBAC. Training uses the **model ID**, not this deployment name.
 `demo.cs` submits the data-plane job; Bicep provisions its prerequisites.
 
-### Deploy with azd
+### azd (primary)
 
 From this folder, with the Azure Developer CLI, Azure CLI, and .NET 10 SDK
 installed, authenticate and select a subscription, then provision the lab:
@@ -101,8 +95,11 @@ installed, authenticate and select a subscription, then provision the lab:
 az login
 azd auth login
 azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 ```
 
 azd provisions infrastructure only; it does **not** submit a fine-tuning job.
@@ -117,9 +114,11 @@ dotnet run --file demo.cs --
 ```
 
 Use `--job-id "<job-id>"` to inspect an existing job without submitting another.
-`azd down` removes the provisioned resources when they are no longer needed.
+The resource group is `rg-foundry-fine-tuning-<environment-name>`.
 
-### Deploy manually
+From the repository root, run `dotnet run --file deploy.cs -- --demo 10`.
+
+### Manual az (fallback)
 
 Run from this folder:
 
@@ -223,7 +222,7 @@ curl -sS "${AZURE_OPENAI_ENDPOINT%/}/openai/v1/chat/completions" \
 quota, and hosting charges are separate from training. This optional deployment
 is deliberately not created before a trained model exists.
 
-## Validate, costs, and cleanup
+## Local validation
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
@@ -231,7 +230,10 @@ az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
 dotnet run --file test_demo.cs
+dotnet run --file test_polish_demo.cs
 ```
+
+## Costs and troubleshooting
 
 Every run **without `--job-id` submits a new billable job**, including reruns of
 the root all-demo runner. Files/jobs remain on the account for inspection.
@@ -240,15 +242,15 @@ or training-region error requires checking fine-tuning access, not changing the
 inference deployment name. Failed/cancelled jobs and polling timeouts exit nonzero.
 Stopping the local process does not cancel cloud training.
 
+## Cleanup
+
 To cancel a still-running job before deleting the dedicated group, send an
 authenticated `POST` to
 `${AZURE_OPENAI_ENDPOINT%/}/openai/v1/fine_tuning/jobs/<job-id>/cancel`
 (same bearer token as above).
-Then delete the group (including any optional trained deployment):
-
-```bash
-az group delete --name "$RESOURCE_GROUP" --yes
-```
+Then use `azd down --purge` for the azd environment, or
+`az group delete --name "$RESOURCE_GROUP" --yes` for the manual group
+(including any optional trained deployment).
 
 - [Supervised fine-tuning API and workflow](https://learn.microsoft.com/azure/foundry/openai/how-to/fine-tuning)
 - [Supported training/deployment regions and costs](https://learn.microsoft.com/azure/foundry/fine-tuning/overview)

@@ -6,50 +6,67 @@ exhaust Azure quota. A synthetic local booking tool demonstrates a response
 lost after commit and an idempotent retry. A persistent outage, permanent 403,
 and expired deadline demonstrate explicit bounded failure.
 
-## Deploy and run
+## Prerequisites
 
 Requires the .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
 creation/role-assignment permissions, and `gpt-4.1-mini` quota.
 
-Use the .NET 10 file-based C# apps below.
-
-Run the following from this lab directory. The template deploys version
+The template deploys version
 `2025-04-14` with GlobalStandard capacity 10 and grants the presenter Cognitive
 Services OpenAI User. Confirm model availability/quota in `eastus2`; allow RBAC
 propagation before inference.
 
-```bash
-az login
-RG=rg-foundry-resilience-cost-demo
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n demo --template-file infra/main.bicep \
-  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
-export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
-  --query properties.outputs.endpoint.value -o tsv)"
-export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n demo \
-  --query properties.outputs.deployment.value -o tsv)"
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs --no-build
-```
+## Deploy
 
-## Deploy with azd
+### azd (primary)
 
 From this lab directory, authenticate and create an azd environment. Set the
 presenter's signed-in Entra object ID for the role assignment, then provision
 the resources:
 
 ```bash
-azd auth login
 az login
+azd auth login
 azd env new resilience-cost
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 ```
 
-The deployment uses `AZURE_ENV_NAME` for the resource-group name and the two
-`AZURE_OPENAI_*` outputs consumed by the demo.
+The resource group is `rg-foundry-resilience-cost-<env>`. Load the output
+values into the shell before running the demo:
+
+```bash
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 25`.
+
+### Manual az (fallback)
+
+From this lab directory:
+
+```bash
+az login
+RG=rg-foundry-resilience-cost-demo
+az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create -g "$RG" -n demo --template-file infra/resources.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
+export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
+  --query properties.outputs.endpoint.value -o tsv)"
+export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n demo \
+  --query properties.outputs.deployment.value -o tsv)"
+```
+
+## Run
+
+```bash
+dotnet restore demo.cs
+dotnet build demo.cs --no-restore
+dotnet run --file demo.cs --no-build
+```
 
 The C# REST client has no automatic retries, so every retry counts against the visible
 application budget. Defaults: six model attempts, four tool attempts, at most
@@ -85,24 +102,25 @@ Public endpoints and no API keys keep provisioning small.
 GlobalStandard processing may occur outside the account region. The model
 capacity is a throughput allocation, not a hard spending cap.
 
-## Validate and clean up
+## Local validation
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs --no-build -- --help
-dotnet run --file demo.cs --no-build -- --endpoint http://invalid
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs --no-build
 az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep lint --file infra/resources.bicep
+dotnet run --file test_demo.cs
 ```
 
-These compile, help, reject-invalid-input, and offline test commands do not call
-Azure.
-Cleanup is intentionally separate and destructive: only run
-`az group delete -n "$RG" --yes` when you explicitly want to delete the deployed lab resources.
+These commands do not provision Azure resources.
+
+## Cleanup
+
+Delete the azd environment with `azd down --purge`, or delete the dedicated
+manual resource group with `az group delete --name "$RG" --yes`. Cleanup is
+destructive; verify the target before deleting it.
+
+## References
 
 - [Foundry quotas and limits](https://learn.microsoft.com/azure/foundry/openai/quotas-limits)
 - [Azure retry pattern](https://learn.microsoft.com/azure/architecture/patterns/retry)

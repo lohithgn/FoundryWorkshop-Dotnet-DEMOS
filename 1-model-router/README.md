@@ -5,8 +5,6 @@ which underlying model actually answered each request. Model router chooses a
 model based on the prompt; the C# code never chooses an underlying model.
 Allow about 3-5 minutes to present after provisioning.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow.
-
 ## What gets deployed
 
 - One Microsoft Foundry account (`AIServices`, S0).
@@ -32,57 +30,37 @@ This is a public Azure workshop setup, not a production networking design.
   deliberately uses `AzureCliCredential` so deployment and inference use your
   `az login` identity.
 
-## 1. Deploy
+## Deploy
 
-### Deploy with azd
+### azd (primary)
 
 Install the [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
 sign in with `azd auth login`, and run the following from this folder:
 
 ```bash
 azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 ```
 
 Provisioning creates a dedicated resource group and exports the endpoint and
 deployment name to the azd environment. Load them before running the demo:
 
 ```bash
-eval "$(azd env get-values)"
-dotnet run --file demo.cs
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-Use `azd down` to remove the resources when finished. Provisioning and inference
-incur Azure charges. The post-provision hook requires the shared
-`tools/azd-hooks.cs` from the azd migration pilot.
+The resource group is `rg-foundry-model-router-<environment-name>`.
+Provisioning and inference incur Azure charges. To override template defaults,
+set `AZURE_ACCOUNT_NAME`, `AZURE_CAPACITY`, or `AZURE_DEPLOYMENT_NAME` with
+`azd env set` before provisioning.
 
-### Other deployment options
+From the repository root, run `dotnet run --file deploy.cs -- --demo 1`.
 
-The repository runner requires the shared azd migration pilot's support for
-`resources.bicep`. Until that support is present, use the lab-local helper or
-the manual deployment below instead.
-
-To deploy, install dependencies, and run local tests plus this live demo in one
-command, run `dotnet run --file deploy.cs -- --demo 1` from the repository root. Omitting
-`--demo 1` selects every discovered lab, including billable training/evaluation
-and labs with additional tenant prerequisites. See the
-[repository runner instructions](../README.md) for subscription selection, logs,
-and all-demo deployment. The manual steps below remain available.
-
-The lab-local .NET helper is an alternative, billable path that also runs offline
-tests and the live demo. Use it only when deployment and inference are authorized;
-`--help` is safe and performs no Azure calls:
-
-```bash
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file deploy_lab.cs -- --subscription YOUR_SUBSCRIPTION_ID --location eastus2
-dotnet run --file cleanup.cs -- --help
-dotnet run --file cleanup.cs
-```
-
-Cleanup prompts for the full recorded resource-group name; `--yes` skips that
-confirmation and should be used only for separately authorized unattended cleanup.
+### Manual az (fallback)
 
 Run in Bash or Zsh from this demo folder. Choose your subscription and use a
 dedicated resource group; the cleanup command deletes everything in that group.
@@ -190,24 +168,16 @@ az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet run --file deploy_lab.cs -- --help
-dotnet restore cleanup.cs
-dotnet build cleanup.cs --no-restore
-dotnet run --file cleanup.cs -- --help
 ```
 
-The deployment and cleanup helpers have safe `--help` checks; invoking deployment
-creates billable resources and performs live inference. Tests are offline and do
-not deploy resources or incur inference charges. Live validation is separate.
+Tests are offline and do not deploy resources or incur inference charges.
+Live validation is separate.
 
 ## Cleanup
 
-After the demo, delete only the dedicated group you created:
+After the demo, use `azd down --purge` for the azd environment, or delete
+only the dedicated manual group you created:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes

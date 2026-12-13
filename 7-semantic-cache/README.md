@@ -6,58 +6,8 @@ Redis**, using a Foundry embeddings deployment to find similar prompts.
 The application sends normal chat requests; it contains no cache, vector
 comparison, Redis client, or embedding calls.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Any Python-era
+> Any Python-era
 > evidence below is historical and does not validate the .NET port.
-
-## Deploy with azd
-
-From this lab folder, with .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
-
-```bash
-az login
-azd auth login
-azd env new demo
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd env set AZURE_REDIS_SKU Balanced_B0
-azd up
-set -a; eval "$(azd env get-values)"; set +a
-dotnet run --file demo.cs
-azd down --purge
-```
-
-In PowerShell, set the principal with
-`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
-Load demo variables with
-`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
-
-The preprovision hook runs the lab's offline `test_*.cs` apps. azd uses the standard layout:
-`infra/main.bicep` is a subscription-scope wrapper that creates the resource group
-and calls the unchanged resource-group template `infra/resources.bicep`, which
-still loads `infra/policy.xml` from the same folder. `AZURE_REDIS_SKU` defaults to
-`Balanced_B0`; allowed alternatives are `Balanced_B1`, `Balanced_B3`, and
-`Balanced_B5`. Other string overrides are `AZURE_DEPLOYMENT_NAME`,
-`AZURE_EMBEDDING_DEPLOYMENT_NAME`, and `AZURE_SCORE_THRESHOLD`; numeric defaults
-remain in the original template. Use a user principal; this template grants User RBAC.
-Ensure the subscription has the CognitiveServices, ApiManagement, and Cache
-providers registered and the requested model/Redis SKU is available in the region.
-
-`azd up` provisions only unless `azd env set RUN_LIVE_DEMO true` opts into a
-single demo run. There are no automatic DNS/RBAC retries; rerun after propagation.
-Use a different environment if the old flow already owns
-`rg-foundry-semantic-cache-demo`; do not mix cleanup/deployment tools on one group.
-`azd down --purge` deletes this environment's resources.
-
-Restore and build each .NET 10 file app from this folder:
-
-```bash
-dotnet restore demo.cs && dotnet build demo.cs
-dotnet restore deploy_lab.cs && dotnet build deploy_lab.cs
-dotnet restore cleanup.cs && dotnet build cleanup.cs
-dotnet restore test_demo.cs && dotnet build test_demo.cs
-dotnet restore test_deploy_lab.cs && dotnet build test_deploy_lab.cs
-```
 
 ```text
 .NET 10 / any chat client
@@ -132,35 +82,47 @@ semantic lookup and storage. Redeploy the updated template to register the
 registration, which can be removed from APIM after validation without deleting
 Redis.
 
-From this folder, the standalone .NET runner provisions resources, runs offline
-tests, and runs the live demo; its recorded group can later be removed with `cleanup.cs`:
+### azd (primary)
+
+From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI.
+Ensure the subscription has the CognitiveServices, ApiManagement, and Cache
+providers registered and the requested model/Redis SKU is available:
 
 ```bash
 az login
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs
-dotnet run --file deploy_lab.cs -- --location eastus2
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd env set AZURE_REDIS_SKU Balanced_B0
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-If Azure reports `CacheCapacityUnavailable` for `Balanced_B0`, you can explicitly
-try a larger Balanced SKU in the same region:
+The resource group is `rg-foundry-semantic-cache-<environment-name>`. Use a user
+principal; the template grants User RBAC. In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
 
-```bash
-dotnet run --file deploy_lab.cs -- --location eastus2 --redis-sku Balanced_B1
-dotnet run --file deploy_lab.cs -- --location swedencentral --redis-sku Balanced_B1
-```
+The preprovision hook runs the offline `test_*.cs` apps. `AZURE_REDIS_SKU`
+defaults to `Balanced_B0`; alternatives are `Balanced_B1`, `Balanced_B3`, and
+`Balanced_B5`. Other overrides are `AZURE_DEPLOYMENT_NAME`,
+`AZURE_EMBEDDING_DEPLOYMENT_NAME`, and `AZURE_SCORE_THRESHOLD`; cache duration
+uses the template default of 300 seconds.
 
-Supported workshop choices are `Balanced_B0` (default), `Balanced_B1`,
-`Balanced_B3`, and `Balanced_B5`. Larger SKUs have higher standing costs;
-check pricing before choosing one. This is not a guarantee of available
-capacity. There is no automatic SKU upgrade or region fallback. Keep the same
-`--redis-sku` on retries: the selected value is recorded in
-`.azure/lab-deployment.json` for inspection, but omitting the option selects B0.
-Do not delete retained resources merely to retry a capacity error. If Redis
-already exists, changing its SKU is a resize request, subject to Azure's
-supported transitions and possible disruption, not a fresh allocation.
+`azd up` provisions only unless `azd env set RUN_LIVE_DEMO true` opts into a
+single demo run. There are no automatic DNS/RBAC retries; rerun after propagation.
+Use a different environment if another deployment already owns
+`rg-foundry-semantic-cache-demo`; do not mix deployment tools on one group.
 
-Alternatively, deploy manually:
+From the repository root, run `dotnet run --file deploy.cs -- --demo 7`.
+
+### Manual az (fallback)
+
+From this folder:
 
 ```bash
 az account set --subscription "<subscription-id>"
@@ -173,13 +135,16 @@ az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityContr
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
   --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 \
-    scoreThreshold=0.15 cacheDuration=300
+    redisSku=Balanced_B0 scoreThreshold=0.15 cacheDuration=300
 ```
 
-For a manual SKU override, add `redisSku=Balanced_B1` to `--parameters`.
-The repository-wide runner retains the B0 default; use this lab's standalone
-runner or manual deployment for the override. High availability, RediSearch,
-TLS, authentication, and cache policy settings are unchanged by this option.
+For a manual SKU override, change `redisSku` to `Balanced_B1`, `Balanced_B3`,
+or `Balanced_B5`; the azd equivalent is `azd env set AZURE_REDIS_SKU Balanced_B1`.
+Use `scoreThreshold`, `deploymentName`, and `embeddingDeploymentName` for the
+corresponding azd overrides. The manual template also accepts `cacheDuration`;
+the azd wrapper uses the 300-second default. The repository-wide runner retains
+the B0 default. High availability, RediSearch, TLS, authentication, and cache
+policy settings are unchanged by the SKU option.
 
 For a manual deployment, export its outputs as follows. For a standalone-runner
 deployment, use its recorded resource group and deployment name
@@ -195,7 +160,24 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" 
 **The endpoint output now points to APIM (`https://...azure-api.net/ai`),
 not directly to Foundry.** Existing deployments must be redeployed and their
 environment variables refreshed. The repository-wide runner already maps these
-outputs; `dotnet run --file ../deploy.cs -- --demo 7` also deploys and exercises this lab.
+outputs.
+
+The lab-local runner provisions resources, runs offline tests, and runs the live
+demo; its recorded group can later be removed with `cleanup.cs`:
+
+```bash
+dotnet run --file deploy_lab.cs -- --location eastus2
+```
+
+If Azure reports `CacheCapacityUnavailable` for `Balanced_B0`, explicitly try a
+larger SKU with `--redis-sku Balanced_B1` and optionally `--location swedencentral`.
+Larger SKUs have higher standing costs; check pricing before choosing one.
+Capacity is not guaranteed, and there is no automatic SKU upgrade or region
+fallback. Keep the same `--redis-sku` on retries: the selected value is recorded
+in `.azure/lab-deployment.json`, but omitting the option selects B0. Do not
+delete retained resources merely to retry a capacity error. If Redis already
+exists, changing its SKU is a resize request, subject to Azure's supported
+transitions and possible disruption, not a fresh allocation.
 
 ## Run and present
 
@@ -264,18 +246,14 @@ Production requires representative threshold tests, complete context/parameter
 partitioning, invalidation, rate limiting, and appropriate network controls.
 Semantic similarity can still return an incorrect, stale, or unsafe answer.
 
-## Validate, troubleshoot, and clean up
+## Local validation
 
 ```bash
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
 az bicep lint --file infra/main.bicep
-dotnet restore test_demo.cs
-dotnet build test_demo.cs
 dotnet run --file test_demo.cs
-dotnet restore test_deploy_lab.cs
-dotnet build test_deploy_lab.cs
 dotnet run --file test_deploy_lab.cs
 ```
 
@@ -292,22 +270,18 @@ APIM can pass through to the model when its cache is unavailable: a successful
 chat response alone does **not** prove that caching works.
 With `NoEviction`, a full cache rejects writes; monitor memory and expiry.
 
-Delete resources promptly to stop standing charges:
+## Cleanup
+
+Delete resources promptly to stop standing charges. Run `azd down --purge` for
+the azd environment, or delete the entire dedicated manual resource group:
 
 ```bash
-# Standalone runner deployment only:
-dotnet restore cleanup.cs
-dotnet build cleanup.cs
-dotnet run --file cleanup.cs --
-# Manual deployment only (deletes the entire dedicated workshop group):
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
-`dotnet run --file deploy_lab.cs -- --help`, `dotnet run --file demo.cs -- --help`,
-and `dotnet run --file cleanup.cs -- --help` are safe help-only smoke checks.
-Do not run deployment or cleanup commands without authorization for their Azure
-side effects. From the repository root, the shared runner equivalent is
-`dotnet run --file deploy.cs -- --demo 7`.
+For a lab-local runner deployment, `dotnet run --file cleanup.cs --` removes its
+recorded group. Do not run deployment or cleanup commands without authorization
+for their Azure side effects.
 
 - [APIM semantic caching setup and supported tiers](https://learn.microsoft.com/azure/api-management/azure-openai-enable-semantic-caching)
 - [Semantic cache lookup policy](https://learn.microsoft.com/azure/api-management/llm-semantic-cache-lookup-policy)

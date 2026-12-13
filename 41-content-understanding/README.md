@@ -1,8 +1,7 @@
 # Lab 41: GA schema-based Content Understanding
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
+> Python-era evidence below is historical and does not validate the .NET port;
+> no .NET live Azure validation is claimed.
 
 Uses **native Azure Content Understanding GA API `2025-11-01`**, not Document
 Intelligence `prebuilt-invoice` and not an LLM guessing from a local PDF.
@@ -78,7 +77,9 @@ dotnet build generate_assets.cs --no-restore
 dotnet run --file generate_assets.cs -- --help
 ```
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 Requires the .NET 10 SDK, Azure CLI, Azure Developer CLI, and a signed-in user
 with permission to create resources and role assignments. The preprovision hook
@@ -92,31 +93,32 @@ azd auth login
 azd env new content-understanding
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd provision
+azd up
+azd env get-values
 ```
 
 The postprovision hook records the deployment outputs in `.azure/deployment.json`,
-which the demo reads directly. Run the demo from this directory after provisioning:
+which the demo reads directly. The resource group is
+`rg-foundry-content-understanding-<environment-name>`. Run the demo from this
+directory after provisioning:
 
 ```bash
 dotnet run --file demo.cs
 ```
 
-To deploy, test and run the lab through the shared runner, from the repository root:
+From the repository root, run `dotnet run --file deploy.cs -- --demo 41`.
 
-```bash
-dotnet run --file deploy.cs -- --demo 41 --location eastus2
-```
+### Manual az (fallback)
 
 To deploy manually instead, from this lab directory, write the same root-shaped
 `.azure/deployment.json` that the runner saves:
 
 ```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
+az account set --subscription "<subscription-id>"
 mkdir -p .azure
 az group create --name rg-foundry-content-understanding-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 SUBSCRIPTION="$(az account show --query id -o tsv)"
-az deployment group create --resource-group rg-foundry-content-understanding-demo --name content-understanding-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query "{subscription:'$SUBSCRIPTION',resourceGroup:'rg-foundry-content-understanding-demo',outputs:properties.outputs}" -o json > .azure/deployment.json
+az deployment group create --resource-group rg-foundry-content-understanding-demo --name content-understanding-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query "{subscription:'$SUBSCRIPTION',resourceGroup:'rg-foundry-content-understanding-demo',outputs:properties.outputs}" -o json > .azure/deployment.json
 ```
 
 `generate_assets.cs` rewrites the committed PDF/WAV fixtures when run without
@@ -143,7 +145,13 @@ Optional model overrides are `CU_COMPLETION_MODEL`, `CU_EMBEDDING_MODEL`;
 template parameters are `location`, `principalId`, `accountName`, `projectName`,
 `deploymentName`, `completionModel`, `completionVersion`,
 `embeddingDeploymentName`, `embeddingModel`, `embeddingVersion`, and `capacity`.
-Model overrides must stay compatible with the GA supported-model list.
+Model overrides must stay compatible with the GA supported-model list. For azd,
+the corresponding optional settings are `AZURE_ACCOUNT_NAME`,
+`AZURE_PROJECT_NAME`, `AZURE_DEPLOYMENT_NAME`, `AZURE_COMPLETION_MODEL`,
+`AZURE_COMPLETION_VERSION`, `AZURE_EMBEDDING_DEPLOYMENT_NAME`,
+`AZURE_EMBEDDING_MODEL`, `AZURE_EMBEDDING_VERSION`, and `AZURE_CAPACITY`.
+Use `azd env set` before provisioning or pass the corresponding parameters to
+the manual deployment.
 
 ## Evidence, fixtures and costs
 
@@ -175,8 +183,19 @@ PTUs. GlobalStandard models bill for token usage, not an idle PTU reservation.
 The historical standalone lab resource group was absent after cleanup on
 2026-11-09. It previously retained a failed `cu-completion` `gpt-5.4-mini`
 deployment and analyzer for diagnosis; these were not a passing fallback.
-After a new run, delete only its isolated lab resource group when finished:
-`az group delete --name rg-foundry-content-understanding-demo --yes --no-wait`.
+
+## Local validation
+
+```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+dotnet run --file test_demo.cs
+```
+
+## Cleanup
+
+Run `azd down --purge` for the azd environment, or delete the dedicated manual
+resource group with `az group delete --name rg-foundry-content-understanding-demo --yes`.
 
 ## Official current references
 

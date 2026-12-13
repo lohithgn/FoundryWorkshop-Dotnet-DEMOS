@@ -1,9 +1,5 @@
 # 14 — Foundry fundamentals
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow; use the file-based
-> app below. Any Python-era evidence in this README is historical and does not validate
-> the .NET port.
-
 Create a Foundry account, project, and GPT-4.1-mini deployment; use **Microsoft
 Entra ID, never an API key**, for a first answer and a streamed answer with usage.
 Default execution is noninteractive and makes real cloud calls.
@@ -28,31 +24,11 @@ az cognitiveservices model list --location eastus2 -o table
 az cognitiveservices usage list --location eastus2 -o table
 ```
 
-## Deploy with azd
+## Restricted identity setup
 
-Install the Azure Developer CLI and authenticate with `azd auth login`. Create
-an azd environment, set its location, and provide the object ID and type of the
-inference identity described above:
-
-```bash
-azd env new fundamentals
-azd env set AZURE_LOCATION eastus2
-PRINCIPAL_ID=$(az ad sp show --id "$WORKSHOP_INFERENCE_CLIENT_ID" --query id -o tsv)
-azd env set AZURE_PRINCIPAL_ID "$PRINCIPAL_ID"
-azd env set AZURE_PRINCIPAL_TYPE ServicePrincipal
-azd up
-```
-
-The subscription-scope template creates a dedicated resource group for the azd
-environment and provisions the lab resources inside it. The outputs populate
-`AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`,
-`FOUNDRY_PROJECT_ENDPOINT`, and `WORKSHOP_DENIED_ENDPOINT`; the postprovision
-hook also records deployment details in `.azure/deployment.json`.
-
-## Deploy, run, test
-
-Run from this directory. Use a **dedicated** resource group and a fresh service
-principal without inherited inference rights. The certificate below lasts one
+For azd or manual deployment, run from this directory. The presenter-only root
+runner does not require this setup. Use a **dedicated** resource group and a fresh
+service principal without inherited inference rights. The certificate below lasts one
 day, has no password, and must remain private; `umask` restricts its local files.
 It authenticates to Microsoft Entra ID, not through an Azure OpenAI API key.
 Do not rerun certificate creation over an existing identity without cleaning up
@@ -61,8 +37,6 @@ that identity first.
 ```bash
 az login
 az account set --subscription YOUR_SUBSCRIPTION_ID
-RG=foundry-lab14
-LOCATION=eastus2
 umask 077
 mkdir -p .azure
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
@@ -79,24 +53,78 @@ export WORKSHOP_INFERENCE_CLIENT_ID=$(jq -r '.clientId' .azure/restricted-identi
 export WORKSHOP_INFERENCE_TENANT_ID=$(jq -r '.tenantId' .azure/restricted-identity.json)
 export WORKSHOP_INFERENCE_CERTIFICATE_PATH="$PWD/.azure/lab14-inference.pem"
 PRINCIPAL_ID=$(az ad sp show --id "$WORKSHOP_INFERENCE_CLIENT_ID" --query id -o tsv)
+```
+
+## Deploy
+
+### azd (primary)
+
+Install the Azure Developer CLI and authenticate with `azd auth login`. Use the
+restricted inference identity created above:
+
+```bash
+azd env new fundamentals
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$PRINCIPAL_ID"
+azd env set AZURE_PRINCIPAL_TYPE ServicePrincipal
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+The resource group is `rg-foundry-foundry-fundamentals-<environment>`.
+The postprovision hook also records deployment details in `.azure/deployment.json`.
+
+### Root runner (presenter identity)
+
+As a separate presenter-identity path, run from the repository root without the
+restricted-identity exports:
+
+```bash
+env -u WORKSHOP_INFERENCE_CLIENT_ID -u WORKSHOP_INFERENCE_TENANT_ID \
+  -u WORKSHOP_INFERENCE_CERTIFICATE_PATH dotnet run --file deploy.cs -- --demo 14
+```
+
+The runner grants the presenter access; inherited roles may prevent the
+permission-denied probe from succeeding. Use azd or manual Azure CLI for the
+restricted-identity demonstration. The command removes the exports only for
+the runner process, not the current shell.
+
+### Manual az (fallback)
+
+Using the same restricted identity from the setup above:
+
+```bash
+RG=foundry-lab14
+LOCATION=eastus2
 az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --name lab14 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" principalType=ServicePrincipal location="$LOCATION" \
   --query properties.outputs -o json > .azure/deployment-outputs.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.deployment.value -o tsv)
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.projectEndpoint.value -o tsv)
 export WORKSHOP_DENIED_ENDPOINT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.deniedEndpoint.value -o tsv)
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
+```
+
+## Run
+
+```bash
 # Live model/probe calls (not part of offline validation):
+dotnet run --file demo.cs
+
+# Optional: successful responses only, without the negative probes:
 dotnet run --file demo.cs -- --skip-negative-probes
+```
+
+## Local validation
+
+```bash
 az bicep build --file infra/main.bicep --stdout >/dev/null
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+dotnet run --file test_demo.cs
 ```
 
 The C# test harness is offline: stream aggregation and explicit HTTP error fixtures
@@ -109,9 +137,10 @@ The three `WORKSHOP_INFERENCE_*` values select `CertificateCredential` explicitl
 for **both** accounts. Equivalent flags are `--tenant-id`, `--client-id`, and
 `--certificate-path`. Partial or empty configuration is rejected before Azure is
 called; invalid/expired certificates fail without falling back to the deployer.
-Keep the exports when running through the root runner: it preserves these
-variables while using your Azure CLI session for deployment. A new terminal can
-reuse the identity JSON and certificate by repeating the three export commands;
+The root runner preserves these variables but assigns the deployment role to its
+presenter principal, not the restricted identity; use azd or manual deployment
+above for the restricted identity. A new terminal can reuse the identity JSON
+and certificate by repeating the three export commands;
 after certificate expiry, clean up and recreate the development identity.
 
 If none of these values is supplied, the demo retains `DefaultAzureCredential`
@@ -190,11 +219,28 @@ network isolation, a retry framework, or a guarantee of answer quality.
 
 Deletes **both accounts**, project, deployments, and scoped role assignment.
 Deleting the resource group does **not** delete the tenant application/service
-principal or the local credential. After use, also delete that dedicated app
-(which deletes its service principal), then its named local credential files:
+principal or the local credential. If created, also delete that dedicated app
+(which deletes its service principal) and its named local credential files.
+
+For the azd path:
 
 ```bash
-az group delete --name "$RG" --yes --no-wait
+azd down --purge
+```
+
+For the manual path, run `az group delete --name "$RG" --yes`. For the root
+runner with the default prefix, delete its group in the subscription printed by
+the runner (substitute your prefix if you changed it):
+
+```bash
+az group delete --name rg-foundry-foundry-fundamentals-demo --subscription "<subscription-id>" --yes
+```
+
+If you created the restricted identity, remove it and its local credential
+separately. Presenter-only runner users who skipped identity setup should skip
+these commands:
+
+```bash
 az ad app delete --id "$WORKSHOP_INFERENCE_CLIENT_ID"
 rm .azure/lab14-inference.pem .azure/lab14-inference-public.pem .azure/restricted-identity.json
 unset WORKSHOP_INFERENCE_CLIENT_ID WORKSHOP_INFERENCE_TENANT_ID WORKSHOP_INFERENCE_CERTIFICATE_PATH

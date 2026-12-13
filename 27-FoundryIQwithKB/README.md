@@ -25,21 +25,23 @@ Storage account (Entra ID; anonymous access and shared keys disabled)
                New Foundry -> Build -> Agents -> playground
 ```
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 From this lab folder, use .NET 10, Azure CLI with Bicep, and Azure Developer CLI:
 
 ```bash
 az login
 azd auth login
-azd env new demo
+azd env new foundry-iq
 azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SEARCH_LOCATION westus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
-dotnet run --file demo.cs
-azd down --purge
 ```
 
 In PowerShell, set the principal with
@@ -53,7 +55,7 @@ wrapper that creates the resource group and calls the unchanged
 in the shape expected by the demo. `azd up` provisions the infrastructure;
 set `azd env set RUN_LIVE_DEMO true` before provisioning to also run the demo
 once automatically. Otherwise, load the azd environment and run `demo.cs`
-yourself as shown above. The `AZURE_SEARCH_LOCATION` override defaults to
+yourself as shown below. The `AZURE_SEARCH_LOCATION` override defaults to
 `westus2`; `AZURE_DEPLOYMENT_NAME` defaults to `gpt-4.1-mini`, and
 `AZURE_EMBEDDING_DEPLOYMENT_NAME` defaults to `text-embedding-3-small`.
 Foundry and Storage use East US 2 by default; Search uses West US 2 by default.
@@ -61,7 +63,31 @@ Register `Microsoft.CognitiveServices`, `Microsoft.Search`, and
 `Microsoft.Storage` if they are not already registered. Use a separate
 environment name if the classic flow already owns
 `rg-foundry-FoundryIQwithKB-demo`; don't mix lifecycle tools on one group.
-`azd down --purge` deletes this environment's resources.
+The resource group is `rg-foundry-FoundryIQwithKB-<env>`.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 27`.
+
+### Manual az (fallback)
+
+Run from this folder; use a dedicated group:
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+az provider register --namespace Microsoft.CognitiveServices --wait
+az provider register --namespace Microsoft.Search --wait
+az provider register --namespace Microsoft.Storage --wait
+RG="rg-foundry-FoundryIQwithKB-demo"
+az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create -g "$RG" -n lab27 --template-file infra/resources.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 searchLocation=westus2
+mkdir -p .azure
+az deployment group show -g "$RG" -n lab27 \
+  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+```
+
+Change `searchLocation` if needed for Search preview availability, or set
+`AZURE_SEARCH_LOCATION` in the azd environment.
 
 ## Synthetic scenario
 
@@ -96,21 +122,9 @@ Foundry; Search identity reads blobs and calls models; project identity has
 Search Index Data Reader. No API keys, SAS URLs, or connection-string secrets.
 The trusted workshop participants all see the same synthetic corpus.
 
-## Deploy and run the .NET 10 implementation
+## Run the .NET 10 implementation
 
-### Root-runner deployment
-
-Run this command from the repository root; it uses the root `deploy.cs` runner.
-This lab does not provide a local C# deployment entrypoint.
-
-```bash
-az login
-dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 27 \
-  --location eastus2 --search-location westus2
-```
-
-Alternatively, deploy infrastructure and save outputs as described in the
-standalone steps below, then run the C# file-based app from this folder. It uses `AzureCliCredential` and direct REST
+After deploying infrastructure, run the C# file-based app from this folder. It uses `AzureCliCredential` and direct REST
 calls; no `.csproj` or solution is required.
 
 The exact .NET restore, build, safe help, and offline regression commands are:
@@ -124,7 +138,7 @@ dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs --no-build
 ```
 
-After standalone infrastructure deployment has written `.azure/deployment.json`,
+After infrastructure deployment has written `.azure/deployment.json`,
 run the full workflow with `dotnet run --file demo.cs`. The **Blob knowledge-source
 service**, not the C# application, creates indexes, indexers, skillsets, chunks,
 and embeddings. The app uploads and reads back all eight documents, waits for
@@ -143,20 +157,9 @@ leaves `complete: false` and exits nonzero. No fallback/local answer is used.
 Newly assigned HTTP 403 access is visibly retried at most ten times; schema and
 other HTTP failures fail immediately. Ingestion has a 15-minute per-source limit.
 
-Standalone deployment (run from this folder; use a dedicated group):
+Run the demo from this folder:
 
 ```bash
-az account set --subscription "<subscription-id>"
-az provider register --namespace Microsoft.CognitiveServices --wait
-az provider register --namespace Microsoft.Search --wait
-az provider register --namespace Microsoft.Storage --wait
-RG="rg-foundry-FoundryIQwithKB-demo"
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n lab27 --template-file infra/resources.bicep \
-  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
-mkdir -p .azure
-az deployment group show -g "$RG" -n lab27 \
-  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
 dotnet restore demo.cs
 dotnet build demo.cs --no-restore
 dotnet run --file demo.cs
@@ -254,16 +257,13 @@ for a separate permission-aware exercise.
    new value and citation. Restore the original text and refresh when finished.
    Avoid reusing previous conversation history as evidence that ingestion changed.
 
-## Validation, troubleshooting, cleanup
+## Validation and troubleshooting
 
 ```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs --no-build
+dotnet run --file test_demo.cs
 ```
 
 Offline C# tests verify Blob ingestion contracts, source/base and MCP wiring,
@@ -329,8 +329,11 @@ synthetic scenario, not production-quality or permission-trimming certification.
   the new portal; reload after connection creation. The lab also creates an AAD
   `CognitiveSearch` connection so the Search-backed KB can be discovered.
 
-Resources and scheduled indexers remain deployed and billable. Delete only the
-dedicated lab group after the presentation:
+## Cleanup
+
+Resources and scheduled indexers remain deployed and billable. Use
+`azd down --purge` for the azd environment, or delete only the dedicated manual
+group after the presentation:
 
 ```bash
 az group delete --subscription "<subscription-id>" \

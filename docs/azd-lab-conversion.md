@@ -133,14 +133,17 @@ still exists. Add one focused test assertion when the lab already has a
 deployment test (for example, lab 7's `test_deploy_lab.cs`). Don't change the
 classic resource-group name, tags, or ownership checks.
 
-## 5. README: add a "Deploy with azd" section
+## 5. README: document deployment
 
-Add it near the top and keep the existing instructions. Then update the manual
-`--template-file` and `az bicep build`/`lint` commands to use
-`infra/resources.bicep`. Use the heading `## Deploy with azd`.
+Use one Deploy section: azd first, followed by a one-sentence root runner
+command and the manual Azure CLI fallback. Keep lab-specific prerequisites and
+parameters in both paths. The manual resource-group deployment must use
+`--template-file infra/resources.bicep`. Keep cleanup in a separate section.
 
 ````markdown
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
@@ -153,8 +156,6 @@ azd env set AZURE_LOCATION <template-default-region>
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
 set -a; eval "$(azd env get-values)"; set +a
-dotnet run --file demo.cs
-azd down --purge
 ```
 
 In PowerShell, set the principal with
@@ -172,6 +173,18 @@ AZURE_* bindings with defaults and allowed values>. Use a separate environment
 name if the classic flow already owns `rg-foundry-<lab>-demo`; don't mix
 lifecycle tools on one group. `azd down --purge` deletes this environment's
 resources.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo <number>`.
+
+### Manual az (fallback)
+
+Use the lab's existing tagged `az group create`, `az deployment group create`
+with `infra/resources.bicep`, and output export commands here.
+
+## Cleanup
+
+Use `azd down --purge` for the azd environment or
+`az group delete --name <rg> --yes` for the manual resource group.
 ````
 
 List the required resource providers, region constraints, and any other setup

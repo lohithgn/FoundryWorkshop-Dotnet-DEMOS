@@ -5,26 +5,6 @@ for Hate, SelfHarm, Sexual, and Violence, and apply an explicit ALLOW/BLOCK poli
 This is a standalone Content Safety resource, a capability available within the
 Foundry ecosystem, not the model's built-in inference content filter.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow.
-
-## Deploy with azd
-
-Requires the Azure Developer CLI, Azure CLI, .NET 10 SDK, and an Azure user
-with resource creation and role-assignment permissions. From this folder:
-
-```bash
-azd auth login
-azd env new my-content-safety-env
-azd env set AZURE_LOCATION eastus2
-azd up
-export AZURE_OPENAI_ENDPOINT="$(azd env get-value AZURE_OPENAI_ENDPOINT)"
-dotnet run --file demo.cs
-```
-
-`azd up` creates billable resources. The post-provision hook records deployment
-details in `.azure/deployment.json`. Run `azd down` to remove the azd environment's
-resources.
-
 ## Deploy
 
 Requires the .NET 10 SDK, Azure CLI with Bicep, an interactive Azure user with resource
@@ -33,21 +13,30 @@ East US 2 (or change `location`). The template creates one S0 Content Safety
 account with a custom subdomain and Cognitive Services User role for the
 presenter. No model deployment is needed. API keys are disabled.
 
-Run from this folder:
+### azd (primary)
 
-Alternatively, the lab-local .NET deploy helper creates billable resources, runs
-the offline tests, and performs a live Content Safety analysis. Use only with
-separate authorization; `--help` is safe and performs no Azure calls.
+From this folder, use the Azure Developer CLI:
 
 ```bash
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file deploy_lab.cs -- --subscription YOUR_SUBSCRIPTION_ID --location eastus2
-dotnet run --file cleanup.cs -- --help
-dotnet run --file cleanup.cs
+az login
+azd auth login
+azd env new my-content-safety-env
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-Cleanup prompts for the full recorded resource-group name; use `--yes` only for
-separately authorized unattended cleanup.
+`azd up` creates billable resources in `rg-foundry-content-safety-<environment-name>`.
+The post-provision hook records deployment details in `.azure/deployment.json`.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 6`.
+
+### Manual az (fallback)
+
+Run from this folder:
 
 ```bash
 az login
@@ -82,29 +71,25 @@ decision, not an SDK error, so both ALLOW and BLOCK are successful analyses.
 An ALLOW does not guarantee text is safe for every audience or use case.
 Offline tests prove both sides of the threshold without including harmful text.
 
-## Validate, costs, and cleanup
+## Local validation
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet run --file deploy_lab.cs -- --help
-dotnet restore cleanup.cs
-dotnet build cleanup.cs --no-restore
-dotnet run --file cleanup.cs -- --help
-az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
 Requests are billed against S0; this is a public-endpoint workshop resource,
 not a production networking design. For 403, check the Azure CLI identity and
 allow for RBAC propagation. Missing categories, invalid scores, and service
 failures are errors, never substituted with an ALLOW.
+
+## Cleanup
+
+Run `azd down --purge` for the azd environment, or
+`az group delete --name "$RESOURCE_GROUP" --yes` for the manual group.
 
 - [Content Safety REST API (2024-09-01) and Entra authentication](https://learn.microsoft.com/rest/api/contentsafety/text-operations/analyze-text?view=rest-contentsafety-2024-09-01)
 - [Feature F006](../BACKLOG.md#f006---microsoft-foundry-content-safety)

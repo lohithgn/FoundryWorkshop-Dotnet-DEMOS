@@ -8,9 +8,8 @@ Here, the historical workshop label "WebIQ" means Foundry's built-in **Web Searc
 tool, not the separate [Microsoft Web IQ APIs](https://learn.microsoft.com/web-iq/resources/faq)
 or a private enterprise search integration.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. Historical live
-> results below are Python-era evidence and do not validate the .NET port; no .NET
-> live Azure validation is claimed.
+Historical live results below are Python-era evidence and do not validate the
+.NET port; no .NET live Azure validation is claimed.
 
 ## Infrastructure and prerequisites
 
@@ -38,7 +37,7 @@ processing are intentional workshop simplifications.
 
 ## Deploy
 
-### Deploy with azd
+### azd (primary)
 
 Install the Azure Developer CLI and .NET 10 SDK, sign in with `azd auth login`,
 and select a subscription with permission to create resources and assign roles.
@@ -46,36 +45,25 @@ From this folder:
 
 ```bash
 azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-eval "$(azd env get-values)"
-dotnet run --file demo.cs
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 `azd up` creates billable resources. Set optional `AZURE_PROJECT_NAME`,
 `AZURE_DEPLOYMENT_NAME`, `AZURE_MODEL_NAME`, `AZURE_MODEL_VERSION`, or
 `AZURE_CAPACITY` with `azd env set` before provisioning to override the
 defaults. `AZURE_ACCOUNT_NAME` can override the generated account name.
-Run `azd down` to remove the azd environment's resources. The post-provision
-hook requires the shared `tools/azd-hooks.cs` from the azd migration pilot.
+The resource group is `rg-foundry-webiq-agent-<environment-name>`.
 
-### Deploy with the lab script or Azure CLI
+From the repository root, run `dotnet run --file deploy.cs -- --demo 3`.
+
+### Manual az (fallback)
 
 From this folder in Bash/Zsh:
-
-The lab-local .NET deploy helper is an alternative to the manual steps below. It
-creates billable resources, runs the offline tests, then runs live Web Search and
-model requests; use it only with separate authorization. `--help` is safe.
-
-```bash
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file deploy_lab.cs -- --subscription YOUR_SUBSCRIPTION_ID --location eastus2
-dotnet run --file cleanup.cs -- --help
-dotnet run --file cleanup.cs
-```
-
-Cleanup prompts for the full recorded resource-group name; use `--yes` only for
-separately authorized unattended cleanup.
 
 ```bash
 az login
@@ -98,7 +86,9 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show \
 
 If Graph is unavailable, supply your user object ID directly. Model name/version,
 deployment name, and capacity are parameters for subscriptions where the default
-model is unavailable. Select a model that supports Web Search.
+model is unavailable. Use `modelName`, `modelVersion`, `deploymentName`,
+`capacity`, `projectName`, or `accountName` with `--parameters` to override
+the corresponding azd settings above. Select a model that supports Web Search.
 
 ## Run
 
@@ -116,11 +106,6 @@ the new model deployment; changing the C# deployment name alone does not
 upgrade an existing `gpt-4.1-mini` deployment. Refresh the environment variables
 from the deployment outputs afterward, especially if a previous session set
 `AZURE_OPENAI_DEPLOYMENT` to the old name.
-From the repository root, `dotnet run --file deploy.cs -- --demo 3` deploys and executes this
-lab once the azd migration pilot's root runner support for `resources.bicep` is
-available. The [root runner](../README.md) selects all discovered labs if `--demo`
-is omitted; it is not limited to the original four demos.
-
 ### Presenter talk track
 
 1. Show that the native Foundry prompt-agent definition enables Web Search and
@@ -146,23 +131,17 @@ no-tool run requires completed text and rejects unexpected web-search calls or
 structured URL citations. It explicitly labels its answer as not web-retrieved.
 Neither run substitutes a made-up answer on failure.
 
-## Validate and troubleshoot
+## Local validation
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet run --file deploy_lab.cs -- --help
-dotnet restore cleanup.cs
-dotnet build cleanup.cs --no-restore
-dotnet run --file cleanup.cs -- --help
 ```
+
+## Troubleshooting
 
 Tests use offline response fixtures. They do not prove
 subscription access; perform a separate live smoke test before presenting.
@@ -216,12 +195,11 @@ cleanup. Nine offline tests and Bicep build/lint passed separately.
 Ignored evidence is retained in `.azure/live-default-2026-10-26.log`,
 `.azure/live-custom-2026-10-26.log`, and `.azure/live-2026-10-26.json`.
 The previous lab deployment had been deleted; the new group remains deployed.
-Its state was recorded by the former Python deploy helper; use the .NET
-`cleanup.cs` only for records created by the C# deploy helper.
 
 ## Cleanup
 
-Both temporary agent versions are deleted automatically; the account/project/model remain:
+Both temporary agent versions are deleted automatically; the account/project/model
+remain. Use `azd down --purge` for the azd environment, or delete the manual group:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
