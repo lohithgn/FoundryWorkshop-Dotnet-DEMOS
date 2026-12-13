@@ -92,6 +92,35 @@ The template creates one keyless Foundry account, a base `gpt-4.1-mini`
 Foundry User RBAC. Training uses the **model ID**, not this deployment name.
 `demo.cs` submits the data-plane job; Bicep provisions its prerequisites.
 
+### Deploy with azd
+
+From this folder, with the Azure Developer CLI, Azure CLI, and .NET 10 SDK
+installed, authenticate and select a subscription, then provision the lab:
+
+```bash
+az login
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd up
+```
+
+azd provisions infrastructure only; it does **not** submit a fine-tuning job.
+After provisioning, load the outputs and explicitly run the managed demo when
+you are ready to start a **paid** job:
+
+```bash
+set -a
+eval "$(azd env get-values)"
+set +a
+dotnet run --file demo.cs --
+```
+
+Use `--job-id "<job-id>"` to inspect an existing job without submitting another.
+`azd down` removes the provisioned resources when they are no longer needed.
+
+### Deploy manually
+
 Run from this folder:
 
 ```bash
@@ -102,7 +131,7 @@ RESOURCE_GROUP="rg-foundry-fine-tuning-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.endpoint.value -o tsv)"
@@ -199,6 +228,8 @@ is deliberately not created before a trained model exists.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet run --file test_demo.cs
 ```
 

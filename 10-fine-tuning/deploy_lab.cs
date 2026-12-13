@@ -65,7 +65,7 @@ public static class FineTuningDeployLab
                 return 0;
             }
             var labPath = Directory.GetCurrentDirectory();
-            foreach (var required in new[] { "infra/main.bicep", "demo.cs", "test_demo.cs", "training.jsonl" })
+            foreach (var required in new[] { "infra/resources.bicep", "demo.cs", "test_demo.cs", "training.jsonl" })
                 if (!File.Exists(Path.Combine(labPath, required))) throw new FileNotFoundException($"Missing lab input: {required}");
             var accountArgs = new List<string> { "az", "account", "show", "-o", "json" };
             if (options.Subscription is not null) accountArgs.AddRange(["--subscription", options.Subscription]);
@@ -105,7 +105,7 @@ public static class FineTuningDeployLab
                 Console.Write(testLog);
                 File.WriteAllText(Path.Combine(Path.GetDirectoryName(State)!, "lab-tests.log"), testLog);
                 result["stage"] = "deployment";
-                var template = Path.Combine(labPath, "infra", "main.bicep");
+                var template = Path.Combine(labPath, "infra", "resources.bicep");
                 using var built = JsonDocument.Parse(Run(["az", "bicep", "build", "--file", template, "--stdout"], capture: true));
                 Run(["az", "bicep", "lint", "--file", template]);
                 var providers = built.RootElement.GetProperty("resources").EnumerateArray()
