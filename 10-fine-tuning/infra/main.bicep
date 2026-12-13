@@ -8,7 +8,7 @@ param deploymentName string = 'gpt-4.1-mini'
 param capacity int = 10
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-10-fine-tuning-${environmentName}'
+  name: 'rg-foundry-fine-tuning-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
