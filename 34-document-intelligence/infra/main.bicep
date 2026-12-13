@@ -10,7 +10,7 @@ param deploymentName string = 'gpt-4.1-mini'
 param capacity int = 10
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-34-document-intelligence-${environmentName}'
+  name: 'rg-foundry-document-intelligence-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'

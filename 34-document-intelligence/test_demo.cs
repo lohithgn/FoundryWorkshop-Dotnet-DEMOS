@@ -12,7 +12,7 @@ using System.Text.Json.Nodes;
 var wrapper = File.ReadAllText(Path.Combine("infra", "main.bicep"));
 var parameters = JsonNode.Parse(File.ReadAllText(Path.Combine("infra", "main.parameters.json")))!["parameters"]!;
 Check(wrapper.Contains("targetScope = 'subscription'") &&
-      wrapper.Contains("name: 'rg-foundry-34-document-intelligence-${environmentName}'") &&
+      wrapper.Contains("name: 'rg-foundry-document-intelligence-${environmentName}'") &&
       wrapper.Contains("module lab 'resources.bicep'"), "azd subscription wrapper");
 Check((string?)parameters["functionLocation"]?["value"] == "${AZURE_FUNCTION_LOCATION=westus2}",
     "azd Function location default");
