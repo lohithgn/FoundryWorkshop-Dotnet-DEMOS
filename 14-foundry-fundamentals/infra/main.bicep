@@ -7,7 +7,7 @@ param principalId string
 param principalType string = 'User'
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-14-foundry-fundamentals-${environmentName}'
+  name: 'rg-foundry-foundry-fundamentals-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
