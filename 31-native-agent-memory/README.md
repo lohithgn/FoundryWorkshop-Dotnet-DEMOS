@@ -7,48 +7,6 @@ It calls the same native Foundry REST contract directly with `HttpClient`; no
 Python process, project/solution file, local memory substitute, or cross-lab include
 is involved.
 
-## Deploy with azd
-
-From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
-
-```bash
-az login
-azd auth login
-azd env new demo
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-set -a; eval "$(azd env get-values)"; set +a
-dotnet run --file demo.cs
-azd down --purge
-```
-
-In PowerShell, set the principal with
-`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
-Load demo variables with
-`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
-
-Before `azd up`, manually prepare two different real Entra user CLI sessions in
-the same tenant as described under [Prerequisites and authentication-only
-preflight](#prerequisites-and-authentication-only-preflight), and keep
-`AZURE_TENANT_ID` and `SECOND_AZURE_CONFIG_DIR` exported in the shell running
-azd. The preprovision hook runs the offline lab tests, then
-`demo.cs --preflight`; this authenticates both users through Graph before provisioning.
-azd uses the standard layout: `infra/main.bicep` is a subscription-scope wrapper
-that creates the resource group and calls the unchanged resource-group template
-`infra/resources.bicep`. `azd up` provisions only; to run the live demo once
-after provisioning, set `azd env set RUN_LIVE_DEMO true`. String parameters can
-be overridden with `AZURE_PROJECT_NAME` (`native-agent-memory`),
-`AZURE_DEPLOYMENT_NAME` (`gpt-4.1-mini`), and
-`AZURE_EMBEDDING_DEPLOYMENT_NAME` (`text-embedding-3-small`). Use a separate
-environment name if the classic flow already owns
-`rg-foundry-native-agent-memory-demo`; do not mix lifecycle tools for one
-group. `azd down --purge` deletes this environment's resources.
-
-> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
-> Azure validation is claimed.
-
 From this folder (Azure CLI sessions and configuration are the same as below):
 
 ```powershell
@@ -207,14 +165,45 @@ calls**. It does not prove Foundry access, quota, preview support or model
 compatibility. Live execution repeats preflight before creating a store. Failed
 authentication never falls back to synthetic users or a one-user demo.
 
-## Deploy and run
+## Deploy
 
-After the preflight succeeds, from the repository root, retain both exported
-identity variables and use the existing runner:
+Before deploying, prepare two different real Entra user CLI sessions in the same
+tenant as described under [Prerequisites and authentication-only preflight](#prerequisites-and-authentication-only-preflight),
+and keep `AZURE_TENANT_ID` and `SECOND_AZURE_CONFIG_DIR` exported.
+
+### azd (primary)
+
+From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
 ```bash
-dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 31
+az login
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
 ```
+
+In PowerShell, set the principal with
+`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
+Load demo variables with
+`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
+
+The preprovision hook runs the offline lab tests, then `demo.cs --preflight`;
+this authenticates both users through Graph before provisioning. `azd up`
+provisions only; to run the live demo once after provisioning, set
+`azd env set RUN_LIVE_DEMO true` before `azd up`. String parameters can be
+overridden with `AZURE_PROJECT_NAME` (`native-agent-memory`),
+`AZURE_DEPLOYMENT_NAME` (`gpt-4.1-mini`), and
+`AZURE_EMBEDDING_DEPLOYMENT_NAME` (`text-embedding-3-small`). The resource group
+is `rg-foundry-native-agent-memory-<environment-name>`; use a separate environment
+name if the manual flow already owns `rg-foundry-native-agent-memory-demo` and
+do not mix lifecycle tools for one group.
+
+After the preflight succeeds, from the repository root, retain both exported
+identity variables and run `dotnet run --file deploy.cs -- --demo 31`.
 
 The root runner automatically runs `demo.cs --preflight` before provider
 registration or resource-group changes. The explicit preflight above is also
@@ -223,6 +212,8 @@ run it explicitly before deployment: the live entry point cannot undo
 infrastructure already provisioned externally. The template
 accepts `principalId` and `location` and returns `endpoint`, `deployment`,
 `projectEndpoint`, and `embeddingDeployment` for the shared runner contract.
+
+### Manual az (fallback)
 
 Standalone deployment, from this folder:
 
@@ -238,8 +229,14 @@ az deployment group create --name lab31 --resource-group "$RG" \
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.deployment.value -o tsv)
 export AZURE_OPENAI_EMBEDDING_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.embeddingDeployment.value -o tsv)
-dotnet run --file demo.cs
 ```
+
+For custom deployments, pass `projectName`, `deploymentName`, and
+`embeddingDeploymentName` with `--parameters` as needed.
+
+## Run
+
+From this folder, run `dotnet run --file demo.cs`.
 
 The Bicep template disables API keys, enables public networking for the workshop,
 and applies the repository's security tags. GlobalStandard processing may occur
@@ -272,12 +269,12 @@ above; memory operation kinds are `create`/`update`/`delete`.
   This verifies current search/item visibility after scope deletion, not physical
   erasure timing, backup retention or deletion of every historical service log.
 
-## Offline validation versus live verification
+## Local validation
 
 ```bash
 dotnet run --file test_demo.cs
+az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep build --file infra/resources.bicep --stdout >/dev/null
-az bicep lint --file infra/resources.bicep
 ```
 
 Tests are offline: production native-memory REST calls run through an in-memory
@@ -296,12 +293,13 @@ returned can leave resources; finalizers cannot guarantee cleanup in those cases
 Inspect the printed `coffee-memory-*`, `memory-reader-*`, conversation and
 response IDs in this dedicated project. Remove only this run's resources.
 
-Infrastructure/model deployments remain after execution. After confirming the
-subscription/resource group, delete the dedicated lab group:
+Infrastructure/model deployments remain after execution. Run `azd down --purge`
+from this folder for an azd deployment, or after confirming the subscription and
+resource group, delete the dedicated manual lab group:
 
 ```bash
 az group delete --subscription "<subscription-id>" \
-  --name rg-foundry-native-agent-memory-demo --yes --no-wait
+  --name rg-foundry-native-agent-memory-demo --yes
 ```
 
 This is also the root runner's default group name. If an earlier manual run used

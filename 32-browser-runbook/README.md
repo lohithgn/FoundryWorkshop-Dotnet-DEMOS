@@ -9,9 +9,6 @@ existing project connection. The model's host-restricted function calls execute
 in a **real managed remote browser session**, never a local browser/simulation.
 No project/solution file or cross-lab include is used.
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
-> Azure validation is claimed.
-
 From this folder:
 
 ```powershell
@@ -151,7 +148,9 @@ successful registration.
 The lab was validated offline only. No Azure deployment, browser allocation or
 paid model request was performed during implementation.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 From this folder, install the Azure Developer CLI and .NET 10 SDK, sign in with
 `azd auth login`, and select a subscription with the permissions described above.
@@ -160,26 +159,33 @@ configuration-only preflight and does not create or verify the connection.
 
 ```bash
 export BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace
+az login
+azd auth login
 azd env new <environment-name>
 azd env set AZURE_LOCATION eastus
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 In PowerShell, use `$env:BROWSER_AUTOMATION_CONNECTION_NAME = "browser-workspace"`
-instead of `export`. The resource group is
+instead of `export`. Select a subscription when prompted. The resource group is
 `rg-foundry-browser-runbook-<environment-name>`. Set
 `AZURE_FUNCTION_LOCATION` with `azd env set` if Function hosting should use
 a different region (it defaults to `eastus` independently of `AZURE_LOCATION`).
-The postprovision hook uses `../tools/azd-hooks.cs` from the azd pilot to write
-`.azure/deployment.json` for the demo; that shared hook must be present.
+The postprovision hook writes `.azure/deployment.json` for the demo.
+For other model settings, use `azd env set` with `AZURE_PROJECT_NAME`,
+`AZURE_DEPLOYMENT_NAME`, `AZURE_MODEL_NAME`, `AZURE_MODEL_VERSION`, or
+`AZURE_CAPACITY`.
 
 Provisioning is partial: manually create the Browser Automation project
 connection using the project managed identity as described below, and ensure
 the subscription has remote MCP preview access. Then run `--verify-services`
-before the demo. To remove the provisioned resources, use `azd down` after
-cleaning up any pending runs.
+before the demo.
 
-## Provision and connect
+From the repository root, run `BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace dotnet run --file deploy.cs -- --demo 32 --location eastus`.
+
+### Manual az (fallback)
 
 From this folder:
 
@@ -190,11 +196,20 @@ mkdir -p .azure
 az login
 az group create --name rg-browser-runbook --location eastus --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create \
+  --name lab32 \
   --resource-group rg-browser-runbook \
   --template-file infra/resources.bicep \
-  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g rg-browser-runbook -n lab32 --query properties.outputs.projectEndpoint.value -o tsv)
+export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g rg-browser-runbook -n lab32 --query properties.outputs.deployment.value -o tsv)
+export WORKSHOP_TOOL_ENDPOINT=$(az deployment group show -g rg-browser-runbook -n lab32 --query properties.outputs.toolEndpoint.value -o tsv)
 ```
+
+For custom settings, pass `projectName`, `deploymentName`, `modelName`,
+`modelVersion`, `capacity`, or `functionLocation` with `--parameters`.
+
+## Provision and connect
 
 The template provisions:
 
@@ -302,16 +317,7 @@ environment override that file:
 When using the shared runner, select `--location eastus` (or another documented
 supported region); its usual `eastus2` default is not accepted by this template.
 Complete the manual connection/preview prerequisites before the runner's live step.
-From the repository root, the runner command is:
-
-```bash
-BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace dotnet run --file deploy.cs -- --demo 32 --location eastus
-```
-
-The shared runner requires the azd pilot's `resources.bicep` support to deploy
-this converted lab.
-
-Before that command mutates providers/groups, the runner automatically invokes
+Before it mutates providers/groups, the runner automatically invokes
 `dotnet run --file 32-browser-runbook/demo.cs -- --preflight`
 with the same environment. The runner does not create the connection: on a first
 deployment its live step will fail until you manually create `browser-workspace`
@@ -323,7 +329,7 @@ set, the full-ID variable takes precedence; clear stale IDs before using a name.
 Do not point this code at a real registration service. The fixture preflight
 requires this lab's exact synthetic identity and canonical base URL.
 
-## Evidence, safety boundary and cleanup
+## Evidence and safety boundary
 
 - Native MCP `tools/call` results, rather than model-authored logs, drive the loop.
   The host discovers/validates the documented `create_browser_session`,
@@ -365,24 +371,25 @@ Preview does not mean free. Check current
 and your model's pricing. Closing the browser or deleting a run does not stop
 the hosting plan's charges.
 
-After the workshop:
+## Cleanup
+
+After cleaning up pending runs, run `azd down --purge` from this folder for an
+azd deployment, or delete the manual resource group:
 
 ```bash
-az group delete --name rg-browser-runbook --yes --no-wait
+az group delete --name rg-browser-runbook --yes
 ```
 
 After group deletion completes, remove this lab's private pending/claimed files
 from `.azure`. Do not remove deployment outputs while a run still needs cleanup.
 
-## Offline validation
+## Local validation
 
 ```bash
 dotnet run --file test_demo.cs
 node --test fixture/test.js
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout >/dev/null
-az bicep lint --file infra/resources.bicep
 ```
 
 Tests mock Azure/model/MCP boundaries, check production REST serialization and

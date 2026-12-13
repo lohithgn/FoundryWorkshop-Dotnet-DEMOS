@@ -7,7 +7,8 @@ discovery metadata, selects a skill, and loads its body through `resources/read`
 The live script requires exactly one relevant skill read and an exact output
 contract per case. The briefing additionally requires an on-demand read of its
 bundled checklist; the other requests must not load it. Instructions and output
-markers are not supplied in the user request.
+markers are not supplied in the user request. No .NET live Azure validation is
+claimed.
 
 ## What runs where
 
@@ -45,18 +46,9 @@ Use synthetic data only. The demo makes paid model calls (normally seven, maximu
 twelve); errors are not replaced with sample answers. A 400/404 for unsupported
 preview operations or a missing resource list fails explicitly.
 
-## Deploy and present
+## Deploy
 
-From the repository root, the shared runner discovers this folder:
-
-The shared runner requires the azd pilot's `resources.bicep` support.
-
-```bash
-az login
-dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 29
-```
-
-### Deploy with azd
+### azd (primary)
 
 From this folder, install the Azure Developer CLI and run:
 
@@ -66,15 +58,15 @@ azd auth login
 azd env new <environment-name>
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-eval "$(azd env get-values)"
-dotnet run --file demo.cs --framework net10.0
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-Select the subscription and location when prompted. The post-provision hook
-requires the shared `tools/azd-hooks.cs` from the azd pilot. To remove the
-resources, run `azd down` from this folder.
+Select the subscription and location when prompted. The resource group is
+`rg-foundry-toolbox-skill-discovery-<environment-name>`.
 
-### Deploy manually
+From the repository root, run `dotnet run --file deploy.cs -- --demo 29`.
+
+### Manual az (fallback)
 
 From this folder:
 
@@ -87,6 +79,13 @@ az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
   --template-file infra/resources.bicep --parameters principalId="$PRINCIPAL_ID"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.deployment.value -o tsv)
+```
+
+## Run and present
+
+From this folder:
+
+```bash
 dotnet restore demo.cs
 dotnet build demo.cs --framework net10.0
 dotnet restore test_demo.cs
@@ -114,9 +113,6 @@ dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file test_demo.cs
 dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file demo.cs -- --help
 ```
 
-> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
-> Azure validation is claimed.
-
 Show the three local skill descriptions first. In the transcript, distinguish
 metadata discovery, the model's actual read request, returned skill instructions,
 and checked final JSON. Each request starts without a previous response ID;
@@ -124,19 +120,20 @@ only its own tool-result continuation uses server response state.
 The first request omits `previous_response_id` entirely: sending JSON `null`
 causes Foundry to reject it with HTTP 400, `Expected string, got Null`.
 
-## Validation and cleanup
+## Local validation
 
 ```bash
 dotnet run --file test_demo.cs --framework net10.0
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout >/dev/null
-az bicep lint --file infra/resources.bicep
 ```
 
 Offline tests exercise production discovery, tool-loop and REST/MCP wire payloads
 (including JSON/SSE) with mocked network
 boundaries. They are not live discovery or instruction-following evidence.
+
+## Cleanup
+
 The live harness closes the MCP session and deletes the temporary Toolbox before deleting its skills, also
 on inference or MCP failure. Unique resource names are printed for manual recovery
 after interruption. Model responses remain subject to service retention policies.
@@ -144,7 +141,8 @@ All cleanup actions are attempted in reverse order. A primary failure is preserv
 cleanup-only failures exit nonzero. Requests and MCP exchanges are bounded to 90
 seconds, Azure connections to 15 seconds and the CLI credential process to 30
 seconds; inference is never automatically retried. Infrastructure remains billable
-until its dedicated resource group is deleted:
+until its dedicated resource group is deleted. Run `azd down --purge` from this
+folder for an azd deployment, or delete the manual resource group:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
