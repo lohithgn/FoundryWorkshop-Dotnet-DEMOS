@@ -36,13 +36,32 @@ Requires the .NET 10 SDK, Azure CLI/Bicep, resource/role-assignment permissions,
 `gpt-4.1-mini` quota, structured outputs support, and Content Safety Prompt Shields
 availability in your selected region. Uses Entra ID, public endpoints, no keys.
 
+### Deploy with azd
+
+From this directory, install the Azure Developer CLI and run:
+
+```bash
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd up
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
+
+`azd up` creates a resource group and the lab resources. The post-provision hook
+writes `.azure/deployment.json` for the workshop runner. Use `azd down` to remove
+the resources when finished. The deployment assigns roles to a signed-in user.
+
+### Deploy with Azure CLI
+
 ```bash
 az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RG=rg-foundry-prompt-injection-demo
 az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n demo --template-file infra/main.bicep \
+az deployment group create -g "$RG" -n demo --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.endpoint.value -o tsv)"
@@ -86,6 +105,8 @@ false positives and false negatives remain possible.
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 az group delete -n "$RG" --yes
 ```
 
