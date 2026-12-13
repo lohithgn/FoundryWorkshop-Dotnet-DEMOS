@@ -27,7 +27,7 @@ No live Azure validation was performed for this migration.
 > evidence below is historical and does not validate the .NET port; no .NET live
 > Azure validation is claimed.
 
-Node.js tooling and infrastructure are unchanged.
+Node.js tooling and the resource-group infrastructure are unchanged.
 Lab-local Git attributes preserve the original PDF bytes on Windows; line-ending
 conversion would invalidate their cross-reference offsets and reproducibility.
 
@@ -117,6 +117,25 @@ is disabled. Host storage also uses managed identity. Rotate the Function key
 and rerun setup to refresh the connection. Public endpoints are protected by
 authentication, not private networking.
 
+## Deploy with azd
+
+Install the Azure Developer CLI, Azure CLI, and .NET 10 SDK, then from this
+lab directory run:
+
+```bash
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_LOCATION eastus2
+azd up
+dotnet run --file demo.cs
+```
+
+The Function and Storage location defaults to `westus2`; override it with
+`azd env set AZURE_FUNCTION_LOCATION <location>` before provisioning. The
+postprovision hook uses the shared `tools/azd-hooks.cs` from the azd pilot to
+write `.azure/deployment.json` for the demo. To remove the provisioned resources,
+run `azd down`.
+
 ## Deploy and live-test
 
 From the repository root:
@@ -135,13 +154,13 @@ Alternatively, deploy manually:
 ```bash
 cd 34-document-intelligence
 dotnet run --file test_demo.cs
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 az group create --name rg-foundry-document-intelligence-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 mkdir -p .azure
 az deployment group create --name document-intelligence-demo \
   --resource-group rg-foundry-document-intelligence-demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query properties.outputs -o json > .azure/deployment.json
 dotnet run --file demo.cs
