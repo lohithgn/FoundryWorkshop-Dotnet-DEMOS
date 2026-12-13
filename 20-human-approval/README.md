@@ -37,7 +37,7 @@ rerun after propagation. The subscription-scope `infra/main.bicep` wrapper
 creates the resource group and calls the unchanged `infra/resources.bicep`.
 Override the model deployment name with `AZURE_DEPLOYMENT_NAME` (default
 `gpt-4.1-mini`). Use a separate environment name if another deployment already
-owns `rg-foundry-20-human-approval-demo`; don't mix lifecycle tools on one group.
+owns `rg-foundry-human-approval-demo`; don't mix lifecycle tools on one group.
 `azd down --purge` deletes this environment's resources.
 
 Register `Microsoft.CognitiveServices` and use a supported region with

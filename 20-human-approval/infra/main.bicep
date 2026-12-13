@@ -6,7 +6,7 @@ param principalId string
 param deploymentName string = 'gpt-4.1-mini'
 
 resource group 'Microsoft.Resources/resourceGroups@2025-04-01' = {
-  name: 'rg-foundry-20-human-approval-${environmentName}'
+  name: 'rg-foundry-human-approval-${environmentName}'
   location: location
   tags: {
     SecurityControl: 'Ignore'
