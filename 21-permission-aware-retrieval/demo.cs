@@ -632,7 +632,7 @@ internal static class Program
             UseShellExecute = false,
             WorkingDirectory = Environment.CurrentDirectory
         };
-        foreach (var argument in new[] { "bicep", "build", "--file", "infra/main.bicep", "--stdout" })
+        foreach (var argument in new[] { "bicep", "build", "--file", "infra/resources.bicep", "--stdout" })
             start.ArgumentList.Add(argument);
         Process process;
         try { process = Process.Start(start) ?? throw new Win32Exception(); }
@@ -659,6 +659,33 @@ internal static class Program
             Check(account.GetProperty("location").GetString()
                   == "[parameters('location')]", "model account location parameter");
         }
+
+        start.ArgumentList[3] = "infra/main.bicep";
+        using var wrapperProcess = Process.Start(start) ?? throw new InvalidOperationException("Could not start Bicep build.");
+        var wrapperOutput = wrapperProcess.StandardOutput.ReadToEndAsync();
+        _ = wrapperProcess.StandardError.ReadToEndAsync();
+        wrapperProcess.WaitForExit();
+        if (wrapperProcess.ExitCode != 0)
+            throw new InvalidOperationException("Offline Bicep wrapper build failed.");
+        using var wrapper = JsonDocument.Parse(wrapperOutput.GetAwaiter().GetResult());
+        var root = wrapper.RootElement;
+        Check(root.GetProperty("$schema").GetString()!.Contains("subscriptionDeploymentTemplate.json"),
+            "Bicep wrapper subscription scope");
+        Check(root.GetProperty("parameters").GetProperty("searchLocation").GetProperty("defaultValue").GetString()
+              == "[parameters('location')]", "wrapper search-location default");
+        var group = root.GetProperty("resources").EnumerateArray()
+            .Single(item => item.GetProperty("type").GetString() == "Microsoft.Resources/resourceGroups");
+        Check(group.GetProperty("tags").GetProperty("SecurityControl").GetString() == "Ignore"
+              && group.GetProperty("tags").GetProperty("SecurityExemption").GetString() == "StorageAccountKeyAccess",
+            "wrapper resource-group security tags");
+        var module = root.GetProperty("resources").EnumerateArray()
+            .Single(item => item.GetProperty("type").GetString() == "Microsoft.Resources/deployments");
+        Check(module.GetProperty("properties").GetProperty("parameters").GetProperty("searchLocation").GetString()
+              == "[if(empty(parameters('searchLocation')), createObject('value', parameters('location')), createObject('value', parameters('searchLocation')))]",
+            "wrapper search-location fallback and override");
+        var outputs = root.GetProperty("outputs");
+        foreach (var name in new[] { "AZURE_RESOURCE_GROUP", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_DEPLOYMENT", "AZURE_SEARCH_ENDPOINT" })
+            Check(outputs.TryGetProperty(name, out _), $"wrapper output {name}");
     }
 
     private static void Check(bool condition, string name)

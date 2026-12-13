@@ -211,6 +211,26 @@ PIM activation is performed by the offline tests. When done, deactivate the PIM 
 through the portal (or let its approved duration expire), and have an authorized
 administrator remove only the dedicated account you created.
 
+## Deploy with azd
+
+Install the Azure Developer CLI and .NET 10 SDK, then complete the two-user
+setup in [Tenant prerequisites](#tenant-prerequisites-complete-before-the-live-runner).
+From this directory, run:
+
+```sh
+azd auth login
+azd env new <environment-name>
+azd up
+```
+
+The preprovision hook runs the real-user preflight before creating resources;
+`AZURE_TENANT_ID` and `SECOND_AZURE_CONFIG_DIR` must be available to it. Search
+defaults to the chosen `AZURE_LOCATION`; optionally set a different region with
+`azd env set AZURE_SEARCH_LOCATION westus2` before `azd up`. After provisioning,
+run `dotnet run --file demo.cs` with the environment outputs loaded (for example,
+`eval "$(azd env get-values)"` in a POSIX shell). Use `azd down` to remove resources.
+The postprovision hook requires the shared `tools/azd-hooks.cs` from the azd pilot.
+
 ## Standalone deploy/run
 
 Use the following C# flow after creating the Azure resources:
@@ -222,7 +242,7 @@ az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignor
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 mkdir -p .azure
 az deployment group create --resource-group "$RG" --name lab21 \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/outputs.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.endpoint.value -o tsv)
@@ -301,6 +321,9 @@ credential and the caller's effective document access are deliberately separate.
 DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
 mkdir -p .azure
 az bicep build --file infra/main.bicep --stdout > .azure/template.json
+az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > .azure/resources.json
+az bicep lint --file infra/resources.bicep
 ```
 
 The C# offline test uses explicitly synthetic
