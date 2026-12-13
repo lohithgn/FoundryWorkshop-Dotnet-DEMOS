@@ -9,7 +9,9 @@ then restores the previous version and verifies the same questions again.
 It does not mistake a local Agent Framework script or a project-only agent call
 for publishing.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
 
@@ -21,9 +23,8 @@ azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
-dotnet run --file demo.cs
-azd down --purge
 ```
 
 In PowerShell, set the principal with
@@ -42,10 +43,30 @@ String overrides are `AZURE_DEPLOYMENT_NAME` (default `gpt-4.1-mini`) and
 `AZURE_PRINCIPAL_TYPE` (default `User`; allowed values `User` and
 `ServicePrincipal`). Agent lifecycle is a preview feature, so this template
 keeps its default `eastus2` location; confirm preview availability in your
-subscription and region before deploying. Use a separate environment name if
+subscription and region before deploying. The resource group is
+`rg-foundry-agent-lifecycle-<env>`. Use a separate environment name if
 the classic flow already owns `rg-foundry-agent-lifecycle-demo`; do not mix
-lifecycle tools for one group. `azd down --purge` deletes this environment's
-resources.
+lifecycle tools for one group.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 24`.
+
+### Manual az (fallback)
+
+Use a disposable resource group; run from this directory:
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+az group create -n lab24-lifecycle -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create -g lab24-lifecycle -n lab24 --template-file infra/resources.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
+export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.projectEndpoint.value -o tsv)"
+export FOUNDRY_PROJECT_RESOURCE_ID="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.projectResourceId.value -o tsv)"
+export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.deployment.value -o tsv)"
+```
+
+For federated callers pass `principalType=ServicePrincipal` and the SP object ID
+as `principalId`. Separate caller publish permissions still apply.
 
 ## Important: publishing-model transition
 
@@ -67,7 +88,7 @@ the application and versioned deployment after creating actual agent versions.
 Model deployment precedes project creation to avoid ARM `RequestConflict` from
 concurrent writes to the same Foundry account.
 
-## Prerequisites / deploy / run
+## Prerequisites / run
 
 .NET 10 SDK, Azure CLI, `az login`, `gpt-4.1-mini` quota, Agent Service and Agent
 Applications preview availability in the selected region. The caller needs:
@@ -85,17 +106,9 @@ Use `demo.cs` and `test_demo.cs` (.NET 10 file-based C# apps) for this lab.
   monitoring query fails visibly if this permission is missing.
 - Resource creation and role-assignment permissions for deploying Bicep.
 
-Use a disposable resource group; run from this directory:
+Run from this directory:
 
 ```bash
-az login
-az account set --subscription "<subscription-id>"
-az group create -n lab24-lifecycle -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g lab24-lifecycle -n lab24 -f infra/resources.bicep \
-  -p principalId="$(az ad signed-in-user show --query id -o tsv)"
-export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.projectEndpoint.value -o tsv)"
-export FOUNDRY_PROJECT_RESOURCE_ID="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.projectResourceId.value -o tsv)"
-export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.deployment.value -o tsv)"
 dotnet restore demo.cs
 dotnet build demo.cs --no-restore
 dotnet run --file demo.cs --no-build
@@ -104,8 +117,6 @@ dotnet run --file demo.cs --no-build
 Root runner mappings: standard `endpoint`, `deployment`, `projectEndpoint`, plus
 `projectResourceId` → `FOUNDRY_PROJECT_RESOURCE_ID`. The demo also reads that
 extra value from its own root-runner `.azure/deployment.json` if not exported.
-For federated callers use `principalType=ServicePrincipal` and the SP object ID.
-Separate caller publish permissions still apply.
 
 ## What happens, and what proves it
 
@@ -148,21 +159,15 @@ that path. Activity Logs show control-plane changes, not model/tool latency.
 ## Offline tests / limitations / costs
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs --no-build -- --help
-dotnet run --file demo.cs --no-build -- --project-resource-id invalid
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs --no-build
+dotnet run --file test_demo.cs
+az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 ```
 
 The C# offline harness validates ARM request bodies/tags, rollout and same-endpoint
 rollback, recovery after failed rollout, invocation's `https://ai.azure.com` audience,
 request IDs/non-200/mismatch handling, native agent-version requests,
-response-body timeouts, and stale-state rejection. It performs no
-Azure calls; the help and invalid-resource-ID commands are safe validation paths.
+response-body timeouts, and stale-state rejection. It performs no Azure calls.
 No Azure resources are changed during tests. The dated [live verification
 record](../tests.md) reports six actual application responses across versions
 1 → 2 → 1, three successful Activity Log writes, and final version-1 ARM
@@ -187,10 +192,11 @@ creates new uniquely named application/agent resources for inspectability.
 ## Cleanup
 
 The final endpoint deliberately stays published to the known-good version.
-Delete the disposable group (including application/deployment/model/project):
+Use `azd down --purge` for the azd environment, or delete the disposable manual
+group (including application/deployment/model/project):
 
 ```bash
-az group delete -n lab24-lifecycle --yes --no-wait
+az group delete --name lab24-lifecycle --yes
 ```
 
 If keeping the project, first delete the application's `deployment_id` and then

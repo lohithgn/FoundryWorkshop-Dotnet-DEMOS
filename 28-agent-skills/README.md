@@ -18,13 +18,10 @@ dotnet run --file demo.cs -- --title "Responsible AI workshop"
 
 The live command requires .NET 10, Azure CLI, `az login`, the documented project
 endpoint and deployment, plus preview Skills API access. Live Azure behavior has
-not been run as part of this migration.
+not been validated for the .NET implementation.
 
 The offline harness checks the production package/contract helpers, concatenated
 response text, malformed CLI options, and DELETE-only 404 cleanup handling.
-
-> **Migration status:** .NET 10 file-based C# is the lab workflow. No .NET live
-> Azure validation is claimed.
 
 Store a reusable workshop procedure in the **preview Foundry Skills API**, pin
 its immutable version, and use its downloaded instructions in a real Foundry
@@ -74,20 +71,34 @@ Use only synthetic titles. Public networking is enabled for this workshop;
 GlobalStandard processing may occur outside the resource region. API-key
 authentication is disabled; `AzureCliCredential` uses your signed-in identity.
 
-## Deploy and run
+## Deploy
 
-From the repository root, the existing runner discovers this folder:
+### azd (primary)
+
+From this folder, authenticate with Azure, create an azd environment, set its
+location and presenter object ID, then provision the infrastructure:
 
 ```bash
 az login
-dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 28
+azd auth login
+azd env new agent-skills
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-The runner installs dependencies, runs offline tests, builds/deploys Bicep, and
-executes the live demo. It consumes the existing `endpoint`, `deployment`, and
-`projectEndpoint` output contracts; no runner changes are required.
+The resource group is `rg-foundry-agent-skills-<env>`. The postprovision hook
+writes `.azure/deployment.json`. azd exposes `FOUNDRY_PROJECT_ENDPOINT`,
+`AZURE_OPENAI_ENDPOINT`, and `AZURE_OPENAI_DEPLOYMENT` for the demo.
 
-Alternatively, from this folder:
+From the repository root, run `dotnet run --file deploy.cs -- --demo 28`.
+
+### Manual az (fallback)
+
+From this folder:
 
 ```bash
 az login
@@ -101,30 +112,17 @@ az deployment group create --name lab28 --resource-group "$RG" \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab28 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab28 --query properties.outputs.deployment.value -o tsv)
+```
+
+## Run
+
+From this folder:
+
+```bash
 dotnet run --file test_demo.cs
 dotnet run --file demo.cs
 dotnet run --file demo.cs -- --title "Responsible AI workshop"
 ```
-
-## Deploy with azd
-
-From this folder, authenticate with Azure, create an azd environment, set its
-location and presenter object ID, then provision the infrastructure:
-
-```bash
-az login
-azd auth login
-azd env new agent-skills
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-```
-
-The postprovision hook writes `.azure/deployment.json`. azd exposes
-`FOUNDRY_PROJECT_ENDPOINT`, `AZURE_OPENAI_ENDPOINT`, and
-`AZURE_OPENAI_DEPLOYMENT` for the demo. Run `dotnet run --file test_demo.cs`
-for offline tests, then `dotnet run --file demo.cs` to use the provisioned
-Foundry project.
 
 Use `--debug-response` to print the complete response JSON for troubleshooting.
 RBAC propagation may take several minutes; 403 is an access error, 429 indicates
@@ -139,6 +137,7 @@ the repository's required resource tags.
 ```bash
 dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
+az bicep build --file infra/resources.bicep --stdout >/dev/null
 ```
 
 Tests use mocked service boundaries to check upload/download,
@@ -152,10 +151,11 @@ deployed and can incur charges. If interrupted before cleanup completes, the
 printed unique skill/agent names identify objects to remove in the project.
 Do not delete someone else's objects in a shared project.
 
-To remove this lab's dedicated resource group, confirm the subscription and name:
+Use `azd down --purge` for the azd environment. To remove the dedicated manual
+resource group, confirm the subscription and name:
 
 ```bash
-az group delete --subscription "<subscription-id>" --name rg-foundry-agent-skills-demo --yes --no-wait
+az group delete --name rg-foundry-agent-skills-demo --yes
 ```
 
 ## Sources
