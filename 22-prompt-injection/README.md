@@ -42,6 +42,7 @@ Register the `Microsoft.CognitiveServices` provider before either deployment pat
 From this directory, install the Azure Developer CLI and run:
 
 ```bash
+az login
 azd auth login
 azd env new <environment-name>
 azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
