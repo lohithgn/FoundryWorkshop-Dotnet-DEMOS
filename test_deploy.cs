@@ -188,11 +188,20 @@ Check("azd-converted labs use the standard infra layout", () =>
         Assert(Regex.IsMatch(wrapper, @"(?m)^output AZURE_RESOURCE_GROUP string = "),
             $"{demo.Name} wrapper does not output AZURE_RESOURCE_GROUP.");
         // tools/azd-hooks.cs rebuilds .azure/deployment.json from these lines, so every lab output must use this form.
+        // Shared outputs must use the runner's variable names; lab-specific outputs may use the env var the lab reads.
         var outputs = Regex.Matches(wrapper, @"(?m)^output (\w+) \w+ = \w+\.outputs\.(\w+)\s*$");
         Assert(outputs.Count > 0, $"{demo.Name} wrapper exposes no module outputs.");
         foreach (Match output in outputs)
         {
-            Equal(AzdOutputs.Variable(output.Groups[2].Value), output.Groups[1].Value, $"{demo.Name} output {output.Groups[2].Value}");
+            if (AzdOutputs.Variables.ContainsKey(output.Groups[2].Value))
+            {
+                Equal(AzdOutputs.Variable(output.Groups[2].Value), output.Groups[1].Value, $"{demo.Name} output {output.Groups[2].Value}");
+            }
+            else
+            {
+                Assert(Regex.IsMatch(output.Groups[1].Value, @"\A[A-Z][A-Z0-9_]*\z"),
+                    $"{demo.Name} output {output.Groups[2].Value} must use an UPPER_SNAKE name, got {output.Groups[1].Value}.");
+            }
         }
     }
 });
