@@ -57,7 +57,7 @@ RESOURCE_GROUP="rg-foundry-decision-model-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.endpoint.value -o tsv)"
@@ -68,6 +68,18 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" 
 Despite the shared runner's `AZURE_OPENAI_ENDPOINT` variable name, this demo
 uses the **services.ai.azure.com** endpoint and `/providers/microsoft/v1/systemone`,
 not OpenAI chat completions. No project or generative model is required.
+
+## Deploy with azd
+
+From this folder, use the Azure Developer CLI, .NET 10 SDK, and Azure CLI.
+Sign in with `azd auth login`, then run `azd up` and choose an environment,
+subscription, and location. Provisioning creates billable resources in
+`rg-foundry-5-decision-model-<environment>` and requires the model access,
+quota, and permissions described above. The postprovision hook writes
+`.azure/deployment.json` for the shared runner.
+
+Run the demo with `azd exec dotnet run --file demo.cs`. When finished, use
+`azd down` to delete the azd environment's resources.
 
 ## Run and present
 
@@ -102,6 +114,8 @@ Resources remain deployed; inference is billable.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
 dotnet restore test_demo.cs
 dotnet build test_demo.cs --no-restore
 dotnet run --file test_demo.cs

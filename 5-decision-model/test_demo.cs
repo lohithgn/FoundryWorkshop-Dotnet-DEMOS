@@ -11,7 +11,8 @@ var checks = new (string Name, Func<Task> Run)[]
     ("only exact subdomain errors are retried", TestRoutingRetry),
     ("throttling honors bounded retry headers", TestThrottleRetry),
     ("service errors are not accepted as answers", TestErrors),
-    ("invalid settings fail before authentication", TestCli)
+    ("invalid settings fail before authentication", TestCli),
+    ("azd and lab deployment templates", TestDeploymentTemplates)
 };
 var failures = new List<string>();
 foreach (var (name, run) in checks)
@@ -130,6 +131,27 @@ static Task TestCli()
         var result = RunApp(arguments);
         True(result.ExitCode != 0);
     }
+    return Task.CompletedTask;
+}
+
+static Task TestDeploymentTemplates()
+{
+    True(File.Exists("infra/resources.bicep"));
+    var helper = File.ReadAllText("deploy_lab.cs");
+    Contains("\"infra/resources.bicep\"", helper);
+    True(!helper.Contains("\"infra/main.bicep\"", StringComparison.Ordinal));
+
+    var wrapper = File.ReadAllText("infra/main.bicep");
+    Contains("scope: group", wrapper);
+    Contains("module lab 'resources.bicep'", wrapper);
+    Contains("output AZURE_OPENAI_ENDPOINT string = lab.outputs.endpoint", wrapper);
+    Contains("output AZURE_OPENAI_DEPLOYMENT string = lab.outputs.deployment", wrapper);
+
+    using var parameters = JsonDocument.Parse(File.ReadAllText("infra/main.parameters.json"));
+    var values = parameters.RootElement.GetProperty("parameters");
+    Equal("${AZURE_ENV_NAME}", values.GetProperty("environmentName").GetProperty("value").GetString());
+    Equal("${AZURE_LOCATION}", values.GetProperty("location").GetProperty("value").GetString());
+    Equal("${AZURE_PRINCIPAL_ID}", values.GetProperty("principalId").GetProperty("value").GetString());
     return Task.CompletedTask;
 }
 
