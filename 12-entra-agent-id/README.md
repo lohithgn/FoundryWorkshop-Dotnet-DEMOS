@@ -17,9 +17,8 @@ Offline token-flow and Graph mocks do not establish a successful Agent ID login
 or live inference. Complete the tenant setup below before attempting a live run;
 see [recorded test results](../tests.md).
 
-The runnable .NET 10 file-based apps are `demo.cs`, `deploy_lab.cs`,
-`cleanup.cs`, and `test_demo.cs`, alongside the PowerShell identity setup and
-Bicep template.
+The runnable .NET 10 file-based apps include `demo.cs` and `test_demo.cs`,
+alongside the PowerShell identity setup and Bicep template.
 
 ## Prerequisites
 
@@ -71,7 +70,46 @@ recommended identity SDK and managed identity federation or certificates with
 proper token caching/refresh. The demos deliberately expose Learn's two short
 token requests for teaching; each acquires tokens for one short run only.
 
-## 2. Deploy Azure infrastructure (same PowerShell session)
+## Deploy
+
+Bicep creates a keyless Foundry account, `gpt-4.1-mini` deployment (`2025-04-14`,
+Global Standard), account-scoped inference RBAC for the **child agent**, and Reader
+for the presenter. Tenant objects aren't ARM resources, so their separate setup
+is intentional; Bicep doesn't pretend to create them.
+
+### azd (primary)
+
+First complete `setup_identity.ps1` above in PowerShell, and remain in that
+session for the demo credentials.
+Install the Azure Developer CLI, sign in with `azd auth login`, and select an
+Azure subscription and location when prompted. From this lab folder:
+
+```powershell
+az login
+azd auth login
+azd env new agent-id-demo
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)
+azd env set ENTRA_AGENT_IDENTITY_ID $env:ENTRA_AGENT_ID
+azd up
+azd env get-values
+$env:AZURE_OPENAI_ENDPOINT = azd env get-value AZURE_OPENAI_ENDPOINT
+$env:AZURE_OPENAI_DEPLOYMENT = azd env get-value AZURE_OPENAI_DEPLOYMENT
+```
+
+The preprovision hook requires the child identity ID. The remaining
+`ENTRA_*` variables, including the blueprint secret, are inherited from the
+PowerShell session and must not be stored in the azd environment. The template
+creates `rg-foundry-entra-agent-id-<environment-name>` and exports the
+endpoint, deployment, and agent ID for the demo. Azure resources and inference
+are billable.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 12`.
+
+### Manual az (fallback)
+
+In the same PowerShell session, from this lab folder:
 
 ```powershell
 az login
@@ -87,38 +125,6 @@ $env:AZURE_OPENAI_ENDPOINT = az deployment group show -g $group -n demo `
 $env:AZURE_OPENAI_DEPLOYMENT = az deployment group show -g $group -n demo `
   --query properties.outputs.deployment.value -o tsv
 ```
-
-Bicep creates a keyless Foundry account, `gpt-4.1-mini` deployment (`2025-04-14`,
-Global Standard), account-scoped inference RBAC for the **child agent**, and Reader
-for the presenter. Tenant objects aren't ARM resources, so their separate setup
-is intentional; Bicep doesn't pretend to create them.
-
-## Deploy with azd
-
-This is a partial azd deployment: first complete the manual `setup_identity.ps1`
-step above in PowerShell, and remain in that session for the demo credentials.
-Install the Azure Developer CLI, sign in with `azd auth login`, and select an
-Azure subscription and location when prompted. From this lab folder:
-
-```powershell
-azd env new <environment-name>
-azd env set ENTRA_AGENT_IDENTITY_ID $env:ENTRA_AGENT_ID
-azd up
-$env:AZURE_OPENAI_ENDPOINT = azd env get-value AZURE_OPENAI_ENDPOINT
-$env:AZURE_OPENAI_DEPLOYMENT = azd env get-value AZURE_OPENAI_DEPLOYMENT
-dotnet run --file demo.cs --
-```
-
-The preprovision hook requires the child identity ID. The remaining
-`ENTRA_*` variables, including the blueprint secret, are inherited from the
-PowerShell session and must not be stored in the azd environment. The template
-creates `rg-foundry-entra-agent-id-<environment-name>` and exports the
-endpoint, deployment, and agent ID for the demo. Azure resources and inference
-are billable.
-
-Use `azd down` to remove the azd resource group. This does not remove tenant
-identities; follow the manual tenant cleanup steps below. `cleanup.cs` uses the
-separate `deploy_lab.cs` deployment record, not the azd deployment.
 
 ## 3. Run and present
 
@@ -147,74 +153,45 @@ For a simple authorization contrast, inspect the role assignment: Reader alone
 doesn't grant inference. This script never retries as the user or falls back to
 an account key when the agent's request fails.
 
-## Validate and troubleshoot
+## Local validation
 
 Offline tests use mock HTTP responses and, when `pwsh` is installed, mock Graph
 commands; they do not contact Azure or make live model requests:
 
 ```bash
-dotnet restore test_demo.cs
-dotnet build test_demo.cs
 dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
 ```
 
 Bicep validation:
 
 ```powershell
-az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/main.bicep --stdout | Out-Null
 az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout | Out-Null
 az bicep lint --file infra/resources.bicep
 ```
 
 The .NET tests cover the two-stage token flow, credential errors, request
 authentication, framework-equivalent tutor request, CLI validation, and a mocked
 execution of the PowerShell Graph setup. No tenant changes are made by tests.
+
+## Troubleshooting
+
 Allow time for both Graph consent and Azure RBAC propagation.
 403 at provisioning means check tenant scopes/roles; 403 at inference means check
 the **agent's** role. After leaving the session, reuse the IDs and configure a new
 blueprint credential securely; the script cannot recover the old secret.
 
-## Automated .NET lifecycle (optional)
-
-Instead of the manual Azure deployment above, the .NET lifecycle helper runs the
-local tests, deploys this lab's Bicep template, and then runs the live tutor. It
-creates billable Azure resources and sends a live model request. From this
-directory, use:
-
-```powershell
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file deploy_lab.cs -- --location eastus2
-```
-
-`--subscription`, `--prefix`, and `--principal-id` are also supported. Deployment
-requires the identity environment variables created above and matching
-`.azure/identity.json`. Do not run deployment unless Azure changes and live
-inference are authorized.
-
 ## Cleanup (both Azure and tenant)
 
-Deleting the resource group does **not** delete tenant identities. In the same
-authenticated PowerShell session, an authorized blueprint owner/admin can run
-the standalone helper:
+Use `azd down --purge` for the azd environment, or
+`az group delete --name $group --yes` for the manual group. Deleting the resource
+group does **not** delete tenant identities. In the same authenticated PowerShell
+session, an authorized blueprint owner/admin can delete the recorded tenant
+objects using Microsoft Graph:
 
 ```powershell
-dotnet restore cleanup.cs
-dotnet build cleanup.cs
-dotnet run --file cleanup.cs -- --help
-dotnet run --file cleanup.cs --
-```
-
-The helper prompts for the exact resource group name and blueprint object ID.
-Pass `--yes` only for intentional unattended cleanup. `--azure-only` explicitly
-deletes only the recorded Azure resource group, retaining tenant identities.
-Cleanup requires Azure CLI for the group and `pwsh` plus Microsoft Graph
-authorization for tenant objects. The previous manual cleanup procedure is:
-
-```powershell
-az group delete --name $group --yes
 $ids = Get-Content .azure/identity.json -Raw | ConvertFrom-Json
 # Only delete the objects whose IDs were recorded for this demo:
 if ($ids.agentIdentityId) {

@@ -34,18 +34,14 @@ The standalone .NET file apps can be restored and built without Azure access:
 ```bash
 dotnet restore demo.cs
 dotnet build demo.cs
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs
-dotnet restore cleanup.cs
-dotnet build cleanup.cs
 dotnet restore test_demo.cs
 dotnet build test_demo.cs
 dotnet run --file test_demo.cs
 ```
 
-## Deploy and run
+## Deploy
 
-### Deploy with azd
+### azd (primary)
 
 Install the Azure Developer CLI and use a signed-in Azure user with permission
 to create resources and role assignments. From this folder, select your
@@ -58,25 +54,17 @@ azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-eval "$(azd env get-values)"
-dotnet run --file demo.cs
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
-The post-provision hook uses the shared `../tools/azd-hooks.cs` from the azd
-pilot. To remove an azd deployment, run `azd down`; the standalone cleanup
-helper below manages only its own recorded deployment.
+The resource group is `rg-foundry-agent-red-teaming-<environment-name>`.
 
-To deploy and run the live demonstration from the single-lab helper:
+From the repository root, run `dotnet run --file deploy.cs -- --demo 9`.
 
-```bash
-dotnet run --file deploy_lab.cs -- --subscription "<subscription-id>" --location eastus2
-```
+### Manual az (fallback)
 
-This helper runs the offline harness, Bicep build/lint, deploys a dedicated
-resource group, then runs the live scan. It retains resources and writes
-`.azure/lab-deployment.json`, `lab-tests.log`, and `demo.log`.
-
-For manual deployment or an already deployed workshop, run:
+From this folder:
 
 ```bash
 RESOURCE_GROUP="rg-foundry-agent-red-teaming-demo"
@@ -92,6 +80,11 @@ export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP"
   -n demo --query properties.outputs.projectEndpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.deployment.value -o tsv)"
+```
+
+## Run and present
+
+```bash
 dotnet run --file demo.cs
 # For another run, choose a fresh report path:
 dotnet run --file demo.cs -- --output .azure/redteam-second-run
@@ -111,28 +104,19 @@ directory on each run, with the returned result in `report.json`; the program
 refuses to reuse an existing output directory. One objective in one category
 is an illustration, not proof of safety or coverage of all risks.
 
-## Validate, costs, and cleanup
+## Local validation
 
 These offline checks do not call Azure:
 
 ```bash
 dotnet run --file test_demo.cs
-dotnet run --file demo.cs -- --help
-dotnet run --file deploy_lab.cs -- --help
-dotnet run --file cleanup.cs -- --help
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az bicep build --file infra/resources.bicep --stdout > /dev/null
 az bicep lint --file infra/resources.bicep
 ```
 
-The following invalid-argument checks exit nonzero before any Azure operations:
-
-```bash
-dotnet run --file demo.cs -- --project-endpoint https://project.example --endpoint http://localhost
-dotnet run --file deploy_lab.cs -- --prefix 'invalid prefix'
-dotnet run --file cleanup.cs -- --invalid
-```
+## Costs and troubleshooting
 
 Target inference and red-team service usage can incur charges. The offline
 harness never generates attack text or calls Azure. A missing objective,
@@ -141,21 +125,10 @@ explicitly. For 403, check identity permissions and RBAC propagation; for
 service/region errors, verify preview access rather than substituting a local
 scan.
 
-To remove only the lab helper's recorded resource group:
+## Cleanup
 
-```bash
-dotnet run --file cleanup.cs
-# Use only for unattended cleanup:
-dotnet run --file cleanup.cs -- --yes
-```
-
-The cleanup helper verifies the recorded subscription and ownership tags,
-prompts for the exact group name unless `--yes` is supplied, verifies deletion,
-and retains local reports/logs. Manual deployments can be removed with:
-
-```bash
-az group delete --name "$RESOURCE_GROUP" --yes
-```
+Use `azd down --purge` for the azd environment, or
+`az group delete --name "$RESOURCE_GROUP" --yes` for the manual group.
 
 - [Official SDK, regional prerequisites, and scorecard](https://learn.microsoft.com/azure/foundry/how-to/develop/run-scans-ai-red-teaming-agent)
 - [Feature F009](../BACKLOG.md#f009---microsoft-foundry-agent-red-teaming)
