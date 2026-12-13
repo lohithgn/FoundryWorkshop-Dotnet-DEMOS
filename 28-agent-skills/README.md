@@ -106,6 +106,26 @@ dotnet run --file demo.cs
 dotnet run --file demo.cs -- --title "Responsible AI workshop"
 ```
 
+## Deploy with azd
+
+From this folder, authenticate with Azure, create an azd environment, set its
+location and presenter object ID, then provision the infrastructure:
+
+```bash
+az login
+azd auth login
+azd env new agent-skills
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+```
+
+The postprovision hook writes `.azure/deployment.json`. azd exposes
+`FOUNDRY_PROJECT_ENDPOINT`, `AZURE_OPENAI_ENDPOINT`, and
+`AZURE_OPENAI_DEPLOYMENT` for the demo. Run `dotnet run --file test_demo.cs`
+for offline tests, then `dotnet run --file demo.cs` to use the provisioned
+Foundry project.
+
 Use `--debug-response` to print the complete response JSON for troubleshooting.
 RBAC propagation may take several minutes; 403 is an access error, 429 indicates
 quota/rate limits, and unsupported model or preview operations remain errors.
