@@ -37,13 +37,35 @@ To deploy, test and run the lab through the shared runner, from the repository r
 dotnet run --file deploy.cs -- --demo 42 --location swedencentral
 ```
 
+## Deploy with azd
+
+From this lab directory, initialize an azd environment and deploy:
+
+```bash
+azd auth login
+azd env new <environment-name>
+azd env set AZURE_LOCATION swedencentral
+azd up
+dotnet run --file demo.cs
+```
+
+The postprovision hook saves the deployment outputs to `.azure/deployment.json`
+and runs `--preflight` before the demo. Optional azd settings are
+`AZURE_ACCOUNT_NAME`, `AZURE_PROJECT_NAME`, `AZURE_DEPLOYMENT_NAME`, and
+`AZURE_CAPACITY`. When no account name is set, the resource group ID determines
+the same default name as the resource template.
+
+To remove the azd environment's resources, run `azd down` from this directory.
+
+## Manual deployment
+
 To deploy manually instead, from this lab directory:
 
 ```bash
 az account set --subscription "<subscription-id>"
 mkdir -p .azure
 az group create --name rg-foundry-managed-harness-tool-search-demo --location swedencentral --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --resource-group rg-foundry-managed-harness-tool-search-demo --template-file infra/main.bicep --parameters location=swedencentral principalId="$(az ad signed-in-user show --query id -o tsv)" \
+az deployment group create --resource-group rg-foundry-managed-harness-tool-search-demo --template-file infra/resources.bicep --parameters location=swedencentral principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
 dotnet run --file demo.cs -- --preflight
 dotnet run --file demo.cs
