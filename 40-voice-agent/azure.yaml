@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/azure-dev/v1.0/azure.yaml.json
+name: foundry-voice-agent
+infra:
+  provider: bicep
+hooks:
+  preprovision:
+    posix:
+      shell: sh
+      run: FOUNDRY_VOICE_AGENT_MODEL="${AZURE_MANAGED_MODEL:-gpt-realtime}" dotnet run --file demo.cs -- --preflight --location "$AZURE_LOCATION"
+    windows:
+      shell: pwsh
+      run: $env:FOUNDRY_VOICE_AGENT_MODEL = if ($env:AZURE_MANAGED_MODEL) { $env:AZURE_MANAGED_MODEL } else { 'gpt-realtime' }; dotnet run --file demo.cs -- --preflight --location $env:AZURE_LOCATION; exit $LASTEXITCODE
+  postprovision:
+    posix:
+      shell: sh
+      run: dotnet run --file ../tools/azd-hooks.cs -- postprovision
+    windows:
+      shell: pwsh
+      run: dotnet run --file ../tools/azd-hooks.cs -- postprovision; exit $LASTEXITCODE
