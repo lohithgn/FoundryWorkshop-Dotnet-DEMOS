@@ -131,12 +131,47 @@ Offline test doubles validate contracts only; they cannot establish live success
 `.azure/deployment.json`, `fabric-preflight.json`, `live-report.json` are ignored;
 no stored keys, tokens, OAuth secrets, or broad directory changes.
 
+## Deploy with azd
+
+The Fabric data-agent smoke test requires a separately provisioned Fabric
+capacity and an administrator-approved synthetic workspace and data agent.
+The two-real-user test also requires a second, separately signed-in Entra user
+with access configured as described above. These are manual prerequisites;
+azd does not create Fabric capacity, a second user, or their permissions. Until
+both are prepared, those portions of the lab remain blocked.
+
+Sign in with both Azure CLI and azd, then create an azd environment and provide
+the required deployment location and presenter object ID:
+
+```bash
+az login
+azd auth login
+azd env new demo
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+```
+
+`location` is required. `searchLocation` defaults to `westus2`; override it
+with `azd env set AZURE_SEARCH_LOCATION <region>` if needed. Set
+`AZURE_SUBSCRIPTION_ID` to a different subscription if needed, then run `azd up`
+to provision the subscription-scope wrapper and its resource group.
+The postprovision hook records deployment outputs in `.azure/deployment.json`.
+This deploys billable resources; review the cost and cleanup guidance above.
+
 ## Cleanup
 
 Basic Search continues billing when idle; stopping the app does not remove Search,
 Storage, the knowledge source or the persistent Fabric-tool agent. Confirm the
 actual group in `.azure/deployment.json` (a recorded/custom target can differ),
-then delete only this lab's dedicated group:
+then delete only this lab's dedicated group. For the azd environment named
+`demo`, use:
+
+```bash
+az group delete --name rg-foundry-45-governed-iq-demo --yes --no-wait
+```
+
+For the standalone `deploy_lab.cs` default, use:
 
 ```bash
 az group delete --name rg-foundry-governed-iq-demo --yes --no-wait
