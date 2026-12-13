@@ -67,7 +67,7 @@ From this lab folder, use Azure Developer CLI:
 ```bash
 az login
 azd auth login
-azd env new demo
+azd env new student01
 azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
@@ -83,7 +83,9 @@ Load demo variables with
 
 The resource group is `rg-foundry-agent-orchestrations-<environment>`.
 `azd up` provisions only unless `RUN_LIVE_DEMO` is set to `true`. Do not mix
-azd and the saved lifecycle tools for the same resource group.
+azd and the saved lifecycle tools for the same resource group. Choose a
+student-specific environment other than `demo` to keep it separate from the
+default root-runner group.
 
 From the repository root, run `dotnet run --file deploy.cs -- --demo 13`.
 
@@ -176,11 +178,13 @@ increasing quota or presenting fewer patterns, not retrying continuously.
 
 ## Cleanup
 
-Run `azd down --purge` for the azd path, or
-`az group delete --name "$RESOURCE_GROUP" --yes` for the manual path.
-Lab 13's `cleanup.cs` can instead delete the prepared group and update its
-saved lifecycle state; if deleting outside it, verify the group is gone before
-preparing a fresh lifecycle.
+Run `azd down --purge` for the azd path. For the manual path, run
+`dotnet run --file cleanup.cs` from this lab folder to delete the recorded group
+and update its saved lifecycle state. If you delete the group directly with
+`az group delete --name "$RESOURCE_GROUP" --yes`, wait until it is gone, then
+run `cleanup.cs` to verify its absence and mark the saved state deleted. Before
+changing student ID or subscription, prepare the next lifecycle with
+`--start-fresh --prepare-only`.
 
 - [Sequential](https://learn.microsoft.com/agent-framework/workflows/orchestrations/sequential?pivots=programming-language-python)
 - [Concurrent](https://learn.microsoft.com/agent-framework/workflows/orchestrations/concurrent?pivots=programming-language-python)

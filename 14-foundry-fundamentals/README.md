@@ -26,6 +26,20 @@ az cognitiveservices usage list --location eastus2 -o table
 
 ## Deploy
 
+As a separate presenter-identity path, run the root runner without the
+restricted-identity exports (and do not perform the setup below for this path):
+
+```bash
+env -u WORKSHOP_INFERENCE_CLIENT_ID -u WORKSHOP_INFERENCE_TENANT_ID \
+  -u WORKSHOP_INFERENCE_CERTIFICATE_PATH dotnet run --file deploy.cs -- --demo 14
+```
+
+Run this command from the repository root. The runner grants the presenter
+access; inherited roles may prevent the permission-denied probe from succeeding.
+Use azd or manual Azure CLI below for the restricted-identity demonstration.
+
+### Restricted identity setup
+
 Run from this directory. Use a **dedicated** resource group and a fresh service
 principal without inherited inference rights. The certificate below lasts one
 day, has no password, and must remain private; `umask` restricts its local files.
@@ -73,10 +87,6 @@ set -a; eval "$(azd env get-values)"; set +a
 The resource group is `rg-foundry-foundry-fundamentals-<environment>`.
 The postprovision hook also records deployment details in `.azure/deployment.json`.
 
-From the repository root, run `dotnet run --file deploy.cs -- --demo 14`.
-The runner uses its deployment principal; use the paths here to assign the
-restricted inference identity for the negative probe.
-
 ### Manual az (fallback)
 
 Using the same restricted identity from the setup above:
@@ -99,6 +109,9 @@ export WORKSHOP_DENIED_ENDPOINT=$(az deployment group show -g "$RG" -n lab14 --q
 
 ```bash
 # Live model/probe calls (not part of offline validation):
+dotnet run --file demo.cs
+
+# Optional: successful responses only, without the negative probes:
 dotnet run --file demo.cs -- --skip-negative-probes
 ```
 

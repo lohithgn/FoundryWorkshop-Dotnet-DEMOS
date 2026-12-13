@@ -61,7 +61,9 @@ The resource group is `rg-foundry-structured-outputs-<environment>`.
 Use a separate environment name if the old deployment flow already owns
 `rg-foundry-structured-outputs-demo`; do not mix lifecycle tools for one group.
 
-From the repository root, run `dotnet run --file deploy.cs -- --demo 16`.
+From the repository root, run
+`dotnet run --file deploy.cs -- --demo 16 --prefix rg-foundry-runner`.
+This uses a different resource group from the azd `demo` environment above.
 
 ### Manual az (fallback)
 

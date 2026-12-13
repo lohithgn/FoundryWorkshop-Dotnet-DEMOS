@@ -56,7 +56,10 @@ service. Choose an available region from the
 Cross-region retrieval can add latency and data-transfer charges. Do not change the
 model account's location after it has been created.
 
-From the repository root, run `dotnet run --file deploy.cs -- --demo 17`.
+From the repository root, run
+`dotnet run --file deploy.cs -- --demo 17 --search-location westus2` to use
+the same Search region override. Omit the flag if Search should use the model
+region, and retain the existing Search region on reruns.
 
 ### Manual az (fallback)
 
@@ -173,6 +176,15 @@ may leave an index, and deleting indexes does **not** stop Search charges.
 
 Run `azd down --purge` for the azd path, or
 `az group delete --name "$RG" --yes` for the manual path, to stop resource charges.
+For the root-runner path, inspect this lab's `.azure/deployment.json` and delete
+its recorded `resourceGroup` in its recorded `subscription`:
+
+```sh
+az group delete --name "<resourceGroup>" --subscription "<subscription>" --yes
+```
+
+The azd postprovision hook also writes `.azure/deployment.json`; record the
+runner's target before using another deployment path that may overwrite it.
 
 ## Verified API references
 
