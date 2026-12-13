@@ -56,30 +56,10 @@ custom-blocklist intervention is observed.
 ## .NET 10 file-based counterpart
 
 The native C# entry points are standalone .NET 10 file-based apps: there are no
-`.csproj`/`.sln` files and no NuGet dependencies. Restore/build every app and run
-the evidence-gate-only offline harness. Starting at the repository root, enter
-the lab directory first. The shared source uses the file-app `#:include`
-directive, available in .NET 10 SDK 10.0.300+:
-
-```bash
-cd 38-native-guardrails
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs --no-restore
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs
-dotnet run --file demo.cs -- --help
-dotnet run --file deploy_lab.cs -- --help
-```
-
-For a live run, first deploy with the shared root runner or the
-standalone C# runner (which compiles/lints Bicep, deploys, and runs the C# demo):
-
-```bash
-dotnet run --file deploy_lab.cs -- --prefix rg-foundry
-```
+`.csproj`/`.sln` files and no NuGet dependencies. See
+[Local validation](#local-validation) for the evidence-gate-only offline harness.
+The shared source uses the file-app `#:include` directive, available in
+.NET 10 SDK 10.0.300+.
 
 After deployment, replay the C# evidence gates with `dotnet run --file demo.cs`.
 `dotnet run --file deploy_lab.cs -- --offline-only` also runs the offline harness,
@@ -93,23 +73,61 @@ the offline test result is not live service evidence.
 Saved `{subscription,resourceGroup,outputs}` deployment metadata
 takes precedence over inherited endpoint/deployment environment variables.
 
-## Deploy with azd
+## Deploy
+
+### azd (primary)
 
 From this directory, sign in with Azure Developer CLI and provision the lab:
 
 ```bash
+az login
 azd auth login
+azd env new <environment-name>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+azd env get-values
 ```
 
-Choose a unique environment name, subscription, and location (the lab has been
-tested in `eastus2`). Set `AZURE_PRINCIPAL_ID` to your signed-in user object ID
-if it is not already set. Optionally set `AZURE_ACCOUNT_NAME` to override the
-generated account name. The postprovision hook writes `.azure/deployment.json`
-for `dotnet run --file demo.cs`; running the demo makes paid live requests.
-Use `azd down` to remove the azd-managed resource group when finished.
-The shared `tools/azd-hooks.cs` and root runner support for
-`infra/resources.bicep` must be available from the azd pilot first.
+The resource group is `rg-foundry-native-guardrails-<environment-name>`. The lab
+has been tested in `eastus2`. Optionally set `AZURE_ACCOUNT_NAME` with
+`azd env set` to override the generated account name. The postprovision hook
+writes `.azure/deployment.json` for `dotnet run --file demo.cs`; running the
+demo makes paid live requests.
+
+From the repository root, run `dotnet run --file deploy.cs -- --demo 38`.
+
+### Manual az (fallback)
+
+From this lab directory:
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+RG=rg-foundry-native-guardrails-demo
+az group create --name "$RG" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+OUTPUTS="$(az deployment group create --resource-group "$RG" --name native-guardrails-demo \
+  --template-file infra/resources.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 \
+  --query properties.outputs -o json)" &&
+mkdir -p .azure &&
+printf '{"subscription":"%s","resourceGroup":"%s","outputs":%s}\n' \
+  "$(az account show --query id -o tsv)" "$RG" "$OUTPUTS" > .azure/deployment.json
+```
+
+Optionally add `accountName="<globally-unique-name>"` to the parameters.
+Run `dotnet run --file demo.cs` after provisioning to run the paid live gates.
+
+The standalone alternative is `dotnet run --file deploy_lab.cs -- --prefix rg-foundry`;
+it runs offline tests, compiles/lints Bicep, deploys, and runs live evidence.
+Do not manually create an unrecorded group before using the standalone runner;
+it creates fresh groups itself and deliberately refuses to adopt an unowned group.
+
+The standalone runner defaults to an isolated `rg-foundry-student-*` prefix and
+refuses unrecorded/unowned group reuse. For the already deployed presentation
+group, use `--prefix rg-foundry`. Ownership is recorded in
+`.azure/lab-deployment.json`; security tags are reapplied when an owned group is reused.
 
 ## Prerequisites and directions
 
@@ -119,26 +137,7 @@ ARM read and Cognitive Services OpenAI User permissions.
 The native agent gate additionally uses Foundry User on the project, assigned by
 the template. Both deployments need `gpt-4.1-mini` `2025-04-14` GlobalStandard
 quota: capacity 3 for the model baseline plus 5 for the agent baseline.
-`deploy_lab.cs` runs the offline tests, compiles/lints Bicep, deploys and
-runs live evidence. Resources stay deployed for presentation.
-
-From the repository root: `dotnet run --file deploy.cs -- --demo 38`.
-From the lab folder, the standalone alternative is
-`dotnet run --file deploy_lab.cs -- --prefix rg-foundry`.
-
-For manual ARM deployment only, group creation must include:
-
-```bash
-az group create --name rg-foundry-native-guardrails-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-```
-
-Do not manually create an unrecorded group before using the standalone runner;
-it creates fresh groups itself and deliberately refuses to adopt an unowned group.
-
-The standalone runner defaults to an isolated `rg-foundry-student-*` prefix and
-refuses unrecorded/unowned group reuse. For the already deployed presentation
-group, use `--prefix rg-foundry`. Ownership is recorded in
-`.azure/lab-deployment.json`; security tags are reapplied when an owned group is reused.
+Resources stay deployed for presentation.
 
 The root runner recognizes `endpoint` → `AZURE_OPENAI_ENDPOINT` and
 `deployment` → `AZURE_OPENAI_DEPLOYMENT`. The demo also reads
@@ -152,9 +151,24 @@ usage charges. Capacity is a throughput allocation, not prepaid PTUs or a
 spending cap. Public networking and GlobalStandard cross-region processing are
 workshop simplifications. Removing temporary agents does not delete infrastructure.
 
+## Local validation
+
+From this lab directory:
+
 ```bash
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/resources.bicep --stdout > /dev/null
 dotnet run --file test_demo.cs
-az group delete --name rg-foundry-native-guardrails-demo --yes --no-wait
+dotnet run --file test_azd.cs
+```
+
+## Cleanup
+
+Run `azd down --purge` for the azd environment, or delete the dedicated manual
+resource group:
+
+```bash
+az group delete --name rg-foundry-native-guardrails-demo --yes
 ```
 
 ## Official references
