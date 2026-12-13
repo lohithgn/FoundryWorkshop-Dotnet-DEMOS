@@ -42,7 +42,8 @@ try
 }
 finally { temporary.Delete(recursive: true); }
 
-var bicepStart = new ProcessStartInfo("az") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+var bicepStart = new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd.exe" : "az") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+if (OperatingSystem.IsWindows()) { bicepStart.ArgumentList.Add("/c"); bicepStart.ArgumentList.Add("az"); }
 foreach (var value in new[] { "bicep", "build", "--file", "infra/main.bicep", "--stdout" }) bicepStart.ArgumentList.Add(value);
 using var bicep = Process.Start(bicepStart) ?? throw new InvalidOperationException("Unable to build azd infrastructure.");
 var templateOutput = bicep.StandardOutput.ReadToEndAsync();
