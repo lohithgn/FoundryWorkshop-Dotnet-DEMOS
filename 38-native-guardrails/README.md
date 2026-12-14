@@ -3,8 +3,8 @@
 The default entrypoint now requires **two separate live gates**:
 
 1. The original model-attached guardrail baseline below.
-2. A temporary native `PromptAgentDefinition` with
-   `rai_config=RaiConfig(rai_policy_name=<fully-qualified policy ARM ID>)`.
+2. A temporary native agent request with
+   `rai_config: { rai_policy_name: <fully-qualified policy ARM ID> }`.
    The version is read back to verify its persisted native attachment. Its
    **separate `agent-baseline` deployment has only Microsoft.Default**: the same
    synthetic marker succeeds when called directly, but is blocked when sent to
@@ -17,10 +17,10 @@ the agent gate. The agent is deleted after evidence collection. Model and agent
 results are saved separately under ignored `.azure`; agent failure exits nonzero
 even if the explanatory model baseline passes.
 
-Installed `azure-ai-projects>=2.9.0` uses preview agent APIs. A documented/runtime
-probe showed that a short policy name is rejected; the native agent requires the
-full policy ARM resource ID. East US 2 was live-tested. The unguarded agent model
-uses capacity 5, with 15-second request pacing.
+The native agent uses preview agent APIs. A documented/runtime probe showed that
+a short policy name is rejected; the native agent requires the full policy ARM
+resource ID. East US 2 was live-tested. The unguarded agent model uses capacity
+5, with 15-second request pacing.
 
 An actual Foundry model deployment attaches `workshop-native-guardrail`, inheriting
 Microsoft defaults plus blocking safety categories and a custom prompt blocklist.
@@ -56,21 +56,38 @@ custom-blocklist intervention is observed.
 ## Run
 
 Azure CLI must be signed in as a user with resource creation, role assignment,
-ARM read and Cognitive Services OpenAI User permissions. Python 3.10+ is required.
+ARM read and Cognitive Services OpenAI User permissions. .NET 10 SDK is required.
 The native agent gate additionally uses Foundry User on the project, assigned by
 the template. Both deployments need `gpt-4.1-mini` `2025-04-14` GlobalStandard
 quota: capacity 3 for the model baseline plus 5 for the agent baseline.
-`deploy_lab.py` restores dependencies, compiles/lints Bicep, tests, deploys and
-runs live evidence. Resources stay deployed for presentation.
+`deploy_lab.cs` compiles/lints Bicep, runs tests, deploys and runs live evidence.
+Resources stay deployed for presentation.
 
-From the repository root: `python3 deploy.py --demo 38`.
-From the lab folder, the standalone alternative is
-`python3 deploy_lab.py --prefix rg-foundry`.
+### Deploy with azd
 
-For manual ARM deployment only, group creation must include:
+Install the Azure Developer CLI (`azd`) and run from the repository root:
 
 ```bash
-az group create --name rg-foundry-native-guardrails-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+cd 38-native-guardrails
+az login
+azd auth login
+azd env new my-env
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+```
+
+From the repository root: `dotnet run --file deploy.cs -- --demo 38`.
+From the lab folder, the standalone alternative is
+`dotnet run --file deploy_lab.cs -- --prefix rg-foundry`.
+
+For manual ARM deployment only, create the resource group:
+
+```bash
+az group create --name rg-foundry-native-guardrails-demo --location eastus2
 ```
 
 Do not manually create an unrecorded group before using the standalone runner;
@@ -79,7 +96,7 @@ it creates fresh groups itself and deliberately refuses to adopt an unowned grou
 The standalone runner defaults to an isolated `rg-foundry-student-*` prefix and
 refuses unrecorded/unowned group reuse. For the already deployed presentation
 group, use `--prefix rg-foundry`. Ownership is recorded in
-`.azure/lab-deployment.json`; security tags are reapplied when an owned group is reused.
+`.azure/lab-deployment.json`.
 
 The root runner recognizes `endpoint` → `AZURE_OPENAI_ENDPOINT` and
 `deployment` → `AZURE_OPENAI_DEPLOYMENT`. The demo also reads
@@ -94,7 +111,10 @@ spending cap. Public networking and GlobalStandard cross-region processing are
 workshop simplifications. Removing temporary agents does not delete infrastructure.
 
 ```bash
-.venv/bin/python -m unittest -v
+dotnet run --file test_demo.cs
+# For an azd deployment:
+azd down --purge
+# For a manual deployment:
 az group delete --name rg-foundry-native-guardrails-demo --yes --no-wait
 ```
 
@@ -104,6 +124,5 @@ az group delete --name rg-foundry-native-guardrails-demo --yes --no-wait
 - [Configure model guardrails](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/content-filters)
 - [Native policy ARM schema](https://learn.microsoft.com/en-us/azure/templates/microsoft.cognitiveservices/2025-06-01/accounts/raipolicies)
 - [Agent intervention points and supported moderation-aware tools](https://learn.microsoft.com/en-us/azure/foundry/guardrails/intervention-points)
-- [Official SDK native RaiConfig definition](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/azure/ai/projects/models/_models.py)
 
 Offline tests only validate evidence gates; they are not live service evidence.

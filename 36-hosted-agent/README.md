@@ -2,7 +2,7 @@
 
 ## What this proves
 
-A custom Python agent runs in a **Foundry-hosted container**, not in the local
+A custom .NET agent runs in a **Foundry-hosted container**, not in the local
 demo or UI process. A real GPT-5.4 mini response proposes a pricing function call;
 the container validates it, executes a read-only USD 25-per-attendee tool, and
 returns a second, schema-constrained model response. Application code checks
@@ -21,7 +21,7 @@ The live gate also requires actual ingested Azure Monitor telemetry.
 
 ## Prerequisites
 
-- Python 3.10+, Azure CLI with Bicep, and `az login` as a user who can create
+- .NET 10 SDK, Azure CLI with Bicep, and `az login` as a user who can create
   resources and role assignments in the selected subscription.
 - Hosted-agent availability in `eastus2`, GPT-5.4 mini Global Standard quota
   (10 capacity units), and permission to run Azure Container Registry Tasks.
@@ -34,12 +34,26 @@ The browser never receives an Azure access token.
 
 ## Deploy and test
 
-From this directory:
+### Deploy with azd
+
+Install the Azure Developer CLI (`azd`) and run from the repository root:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python deploy_lab.py --prefix rg-foundry
+cd 36-hosted-agent
+az login
+azd auth login
+azd env new my-env
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Alternatively, from the lab directory:
+
+```bash
+dotnet run --file deploy_lab.cs -- --prefix rg-foundry
 ```
 
 Only resource group **rg-foundry-hosted-agent-demo** is deployed. The command
@@ -57,24 +71,24 @@ Do not pre-create the reference group below before running the wrapper.
 The equivalent tagged resource-group creation command is:
 
 ```bash
-az group create --name rg-foundry-hosted-agent-demo --location eastus2 --tags managedBy=foundry-lab-script lab=36-hosted-agent SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-hosted-agent-demo --location eastus2 --tags managedBy=foundry-lab-script lab=36-hosted-agent
 ```
 
 To retest the persistent deployed version without rebuilding:
 
 ```bash
-.venv/bin/python -m unittest -v
-.venv/bin/python demo.py --live-test
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs -- --live-test
 ```
 
-To publish changes to the runtime, run `.venv/bin/python demo.py --publish`
+To publish changes to the runtime, run `dotnet run --file demo.cs -- --publish`
 before retesting. Publishing a version is a paid cloud build and deployment,
 not part of an ordinary UI request.
 
 ## See it work
 
 ```bash
-.venv/bin/python ui.py
+dotnet run --file ui.cs
 ```
 
 Open **http://127.0.0.1:8036**:
@@ -119,6 +133,9 @@ deployed for presentation; idle behavior is not a hard spending cap.
 After stopping the local UI, delete **only this lab's** group when finished:
 
 ```bash
+# For an azd deployment:
+azd down --purge
+# For a manual deployment:
 az group delete --name rg-foundry-hosted-agent-demo --yes --no-wait
 ```
 

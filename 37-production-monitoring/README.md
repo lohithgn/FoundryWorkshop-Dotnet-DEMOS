@@ -1,6 +1,6 @@
 # Lab 37 - Detect, diagnose, and recover a live agent regression
 
-> **Live verification on 2026-10-27: blocked, not a completed demo.**
+> **Historical Python live verification on 2026-10-27: blocked, not a completed .NET demo.**
 > Infrastructure, both agents, all three UI scenarios and response-correlated
 > traces work. However, the enabled native continuous-evaluation rules produced
 > no automatic runs, and the strict live gate timed out after 20 minutes.
@@ -35,7 +35,7 @@ manual cloud-grader diagnostic is not evidence that continuous evaluation fired.
 
 ## Prerequisites
 
-- Python 3.10+, Azure CLI/Bicep, and `az login` as a user with resource creation
+- .NET 10 SDK, Azure CLI/Bicep, and `az login` as a user with resource creation
   and role-assignment permissions in the selected subscription.
 - `eastus2` availability for native continuous evaluation, current agent endpoints,
   and GPT-5.4 mini Global Standard quota (10 capacity units).
@@ -51,12 +51,27 @@ or sent to the browser.
 
 ## Deploy and test
 
-From this directory:
+### Deploy with azd
+
+Install the Azure Developer CLI (`azd`) and run from the repository root:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python deploy_lab.py --prefix rg-foundry
+cd 37-production-monitoring
+az login
+azd auth login
+azd env new my-env
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs -- --setup
+```
+
+Alternatively, from the lab directory:
+
+```bash
+dotnet run --file deploy_lab.cs -- --prefix rg-foundry
 ```
 
 Only **rg-foundry-production-monitoring-demo** is deployed. The command provisions
@@ -72,14 +87,14 @@ group below or use an unrecorded group created by another deployment path.
 The equivalent tagged resource-group creation command is:
 
 ```bash
-az group create --name rg-foundry-production-monitoring-demo --location eastus2 --tags managedBy=foundry-lab-script lab=37-production-monitoring SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-production-monitoring-demo --location eastus2 --tags managedBy=foundry-lab-script lab=37-production-monitoring
 ```
 
 To repeat without reprovisioning:
 
 ```bash
-.venv/bin/python -m unittest -v
-.venv/bin/python demo.py --live-test
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs -- --live-test
 ```
 
 For a complete pass, the six live responses must produce this matrix. It is the
@@ -99,7 +114,7 @@ regression verification fails.
 ## Simple operations UI
 
 ```bash
-.venv/bin/python ui.py
+dotnet run --file ui.cs
 ```
 
 Open **http://127.0.0.1:8037**:
@@ -151,6 +166,9 @@ Agents, endpoints and rules remain deployed for presentation.
 Stop the UI, then remove **only this lab's** resources when finished:
 
 ```bash
+# For an azd deployment:
+azd down --purge
+# For a manual deployment:
 az group delete --name rg-foundry-production-monitoring-demo --yes --no-wait
 ```
 
