@@ -19,13 +19,13 @@ prices are present, so the amount cannot be reconstructed.
  "uncertainty":["currency_missing","total_unreadable"]}
 ```
 
-`demo.py --generate-only` regenerates all images and the manifest locally with
-Pillow's bundled font; no network, system font, Azure login, or image service is
+`dotnet run --file demo.cs -- --generate-only` regenerates all images and the manifest locally with
+a built-in font; no network, system font, Azure login, or image service is
 needed. They are also regenerated deterministically before a live run.
 
 ## Prerequisites and deployment
 
-Python 3.10+, Azure CLI/Bicep, `az login`, model access and quota. Resource creation
+.NET 10 SDK, Azure CLI/Bicep, `az login`, model access and quota. Resource creation
 plus role-assignment rights are needed (for example Contributor plus User Access
 Administrator). Inference uses noninteractive `DefaultAzureCredential` and
 **Cognitive Services OpenAI User** at the account scope. Service-principal users
@@ -37,6 +37,16 @@ From this directory, verify the subscription's region, model/version and
 GlobalStandard availability before deployment. This model must support **both
 image input and structured outputs**, not merely text chat:
 
+Deploy with azd from this directory:
+
+```bash
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd up
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
+
 ```bash
 az login
 az account set --subscription YOUR_SUBSCRIPTION_ID
@@ -45,18 +55,15 @@ az cognitiveservices usage list --location eastus2 -o table
 RG=foundry-lab26
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --name lab26 -g "$RG" --template-file infra/main.bicep \
+az group create --name "$RG" --location "$LOCATION"
+az deployment group create --name lab26 -g "$RG" --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab26 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab26 --query properties.outputs.deployment.value -o tsv)
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py --generate-only
-python demo.py
-python -m unittest discover -s . -p 'test_demo.py' -v
+dotnet run --file demo.cs -- --generate-only
+dotnet run --file demo.cs
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
 ```
 
@@ -107,6 +114,8 @@ for human review of financial documents. Schema compliance is not visual truth.
 ```bash
 az group delete --name foundry-lab26 --yes --no-wait
 ```
+
+For an azd deployment, use `azd down --purge` instead.
 
 ## Official sources
 

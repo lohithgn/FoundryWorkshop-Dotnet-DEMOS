@@ -12,10 +12,10 @@ markers are not supplied in the user request.
 ## What runs where
 
 Foundry stores skills, serves the Toolbox MCP endpoint, and performs inference.
-The **Python harness runs locally** and implements the read-only skill provider
+The **C# harness runs locally** and implements the read-only skill provider
 and bounded tool loop. This is not a native `skills=` prompt-agent option, a
 hosted-container deployment, or the .NET Agent Framework provider. It demonstrates
-the same advertise/load progressive-disclosure mechanism using the MCP Python SDK.
+the same advertise/load progressive-disclosure mechanism using MCP over HTTP.
 It never downloads all skill bodies eagerly or falls back to local files on a
 service failure. Files on disk are used only for the initial upload.
 
@@ -32,10 +32,10 @@ token-savings benchmark.
 
 ## Prerequisites and costs
 
-- Python 3.10+, Azure CLI/Bicep and `az login` as an interactive user.
+- .NET 10 SDK, Azure CLI/Bicep and `az login` as an interactive user.
 - Resource creation and role-assignment rights; Foundry User is assigned by Bicep.
 - GPT-4.1-mini `2025-04-14` GlobalStandard quota in the chosen region.
-- Preview Skills API and Toolbox skill discovery support. The pinned SDK enables
+- Preview Skills API and Toolbox skill discovery support. The client enables
   preview operations; the MCP server must implement resource discovery and reads.
 
 Public endpoints and GlobalStandard processing are workshop simplifications.
@@ -49,25 +49,32 @@ From the repository root:
 
 ```bash
 az login
-python3 deploy.py --subscription "<subscription-id>" --demo 29
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 29
 ```
 
 Or from this folder:
+
+Deploy with azd:
+
+```bash
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd up
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
 
 ```bash
 az login
 RESOURCE_GROUP=rg-foundry-toolbox-skill-discovery-demo
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep --parameters principalId="$PRINCIPAL_ID"
+  --template-file infra/resources.bicep --parameters principalId="$PRINCIPAL_ID"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.deployment.value -o tsv)
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s . -p 'test_*.py' -v
-python demo.py
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs
 ```
 
 Show the three local skill descriptions first. In the transcript, distinguish
@@ -80,12 +87,12 @@ causes Foundry to reject it with HTTP 400, `Expected string, got Null`.
 ## Validation and cleanup
 
 ```bash
-python -m unittest discover -s . -p 'test_*.py' -v
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep lint --file infra/main.bicep
 ```
 
-Offline tests exercise real MCP/OpenAI model payloads with mocked network
+Offline tests exercise MCP/OpenAI payloads with mocked network
 boundaries. They are not live discovery or instruction-following evidence.
 The live harness deletes the temporary Toolbox before deleting its skills, also
 on inference or MCP failure. Unique resource names are printed for manual recovery
@@ -95,6 +102,8 @@ Infrastructure remains billable until its dedicated resource group is deleted:
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
+
+For an azd deployment, use `azd down --purge` instead.
 
 Confirm the selected subscription and group before deletion.
 
