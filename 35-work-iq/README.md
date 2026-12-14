@@ -69,12 +69,18 @@ connection administration. It does not create an OAuth app or bypass consent.
 
 ### Deploy with azd
 
+Install the Azure Developer CLI (`azd`) and run from the repository root:
+
 ```bash
-azd env new <env>
+cd 35-work-iq
+az login
+azd auth login
+azd env new my-env
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 Alternatively, deploy manually:

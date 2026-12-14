@@ -38,12 +38,19 @@ There are no API keys, APIM subscriptions or secrets in code/logs.
 
 ### Deploy with azd
 
+Install the Azure Developer CLI (`azd`) and run from the repository root:
+
 ```bash
-azd env new <env>
+cd 39-gateway-token-limits
+az login
+azd auth login
+azd env new my-env
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
 ```
 
 From the repository root: `dotnet run --file deploy.cs -- --demo 39`.
