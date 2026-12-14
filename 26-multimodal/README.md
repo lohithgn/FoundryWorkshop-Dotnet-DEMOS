@@ -37,13 +37,17 @@ From this directory, verify the subscription's region, model/version and
 GlobalStandard availability before deployment. This model must support **both
 image input and structured outputs**, not merely text chat:
 
-Deploy with azd from this directory:
+Deploy with azd from the repository root:
 
 ```bash
+cd 26-multimodal
+azd auth login
+az login
 azd env new <env>
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-eval "$(azd env get-values)"
+set -a; eval "$(azd env get-values)"; set +a
 dotnet run --file demo.cs
 ```
 

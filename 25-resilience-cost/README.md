@@ -11,18 +11,22 @@ and expired deadline demonstrate explicit bounded failure.
 Requires .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
 creation/role-assignment permissions, and `gpt-4.1-mini` quota.
 
-Run the following from this lab directory. The template deploys version
+For manual deployment, run the commands from this lab directory. The template deploys version
 `2025-04-14` with GlobalStandard capacity 10 and grants the presenter Cognitive
 Services OpenAI User. Confirm model availability/quota in `eastus2`; allow RBAC
 propagation before inference.
 
-Deploy with azd from this lab directory:
+Deploy with azd from the repository root:
 
 ```bash
+cd 25-resilience-cost
+azd auth login
+az login
 azd env new <env>
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-eval "$(azd env get-values)"
+set -a; eval "$(azd env get-values)"; set +a
 dotnet run --file demo.cs
 ```
 

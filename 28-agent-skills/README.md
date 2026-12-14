@@ -61,17 +61,23 @@ The runner builds the demo, runs offline tests, builds/deploys Bicep, and
 executes the live demo. It consumes the existing `endpoint`, `deployment`, and
 `projectEndpoint` output contracts; no runner changes are required.
 
-Alternatively, from this folder:
+Alternatively:
 
-Deploy with azd:
+Deploy with azd from the repository root:
 
 ```bash
+cd 28-agent-skills
+azd auth login
+az login
 azd env new <env>
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-eval "$(azd env get-values)"
+set -a; eval "$(azd env get-values)"; set +a
 dotnet run --file demo.cs
 ```
+
+For manual deployment, run from this folder:
 
 ```bash
 az login

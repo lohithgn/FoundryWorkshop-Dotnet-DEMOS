@@ -82,18 +82,24 @@ leaves `complete: false` and exits nonzero. No fallback/local answer is used.
 Newly assigned HTTP 403 access is visibly retried at most ten times; schema and
 other HTTP failures fail immediately. Ingestion has a 15-minute per-source limit.
 
-Standalone deployment (run from this folder; use a dedicated group):
+Standalone deployment (use a dedicated group):
 
-Deploy with azd from this folder:
+Deploy with azd from the repository root:
 
 ```bash
+cd 27-FoundryIQwithKB
+azd auth login
+az login
 azd env new <env>
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_SEARCH_LOCATION westus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-eval "$(azd env get-values)"
+set -a; eval "$(azd env get-values)"; set +a
 dotnet run --file demo.cs
 ```
+
+For manual deployment, run from this folder:
 
 ```bash
 az account set --subscription "<subscription-id>"
