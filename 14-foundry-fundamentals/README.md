@@ -26,7 +26,7 @@ az cognitiveservices usage list --location eastus2 -o table
 
 ## Deploy, run, test
 
-Run from this directory. Use a **dedicated** resource group and a fresh service
+From the repository root, use a **dedicated** resource group and a fresh service
 principal without inherited inference rights. The certificate below lasts one
 day, has no password, and must remain private; `umask` restricts its local files.
 It authenticates to Microsoft Entra ID, not through an Azure OpenAI API key.
@@ -34,6 +34,7 @@ Do not rerun certificate creation over an existing identity without cleaning up
 that identity first.
 
 ```bash
+cd 14-foundry-fundamentals
 az login
 az account set --subscription YOUR_SUBSCRIPTION_ID
 RG=foundry-lab14

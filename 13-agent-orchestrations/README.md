@@ -21,9 +21,10 @@ creation and role-assignment permissions, and Foundry project/model availability
 Bicep creates one keyless account, project, `gpt-4.1-mini` (`2025-04-14`, Global
 Standard) deployment, and presenter Foundry User RBAC. Endpoints are public.
 
-Deploy with azd from this folder:
+Deploy with azd from the repository root:
 
 ```bash
+cd 13-agent-orchestrations
 az login
 azd auth login
 azd env new <env>

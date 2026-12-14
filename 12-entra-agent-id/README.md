@@ -36,9 +36,10 @@ be rejected by these APIs. The script uses `Connect-MgGraph` with explicit scope
 
 ## 1. Prepare the tenant identity (PowerShell)
 
-From this demo folder, start an interactive PowerShell session and remain in it:
+From the repository root, start an interactive PowerShell session and remain in it:
 
 ```powershell
+cd 12-entra-agent-id
 pwsh
 # Inside PowerShell:
 Install-Module Microsoft.Graph.Authentication -Scope CurrentUser

@@ -37,11 +37,12 @@ and `gpt-4.1-mini` quota. The template deploys:
 - Foundry User (role ID `53ca6127-db72-4b80-b1b0-d745d6d5456d`,
   formerly Azure AI User) on the project for the presenter.
 
-Run from this folder in Bash/Zsh:
+From the repository root in Bash/Zsh:
 
 Deploy with azd:
 
 ```bash
+cd 11-foundry-iq
 az login
 azd auth login
 azd env new <env>
@@ -55,6 +56,7 @@ set -a; eval "$(azd env get-values)"; set +a
 Or deploy manually:
 
 ```bash
+cd 11-foundry-iq
 az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait

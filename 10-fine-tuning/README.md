@@ -35,11 +35,12 @@ The template creates one keyless Foundry account, a base `gpt-4.1-mini`
 Foundry User RBAC. Training uses the **model ID**, not this deployment name.
 .NET submits the data-plane job; Bicep provisions its prerequisites.
 
-Run from this folder:
+From the repository root:
 
 Deploy with azd:
 
 ```bash
+cd 10-fine-tuning
 az login
 azd auth login
 azd env new <env>
@@ -52,6 +53,7 @@ set -a; eval "$(azd env get-values)"; set +a
 Or deploy manually:
 
 ```bash
+cd 10-fine-tuning
 az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
@@ -219,10 +221,11 @@ Comparison exits nonzero unless concept-rubric accuracy improves by at least **2
 percentage points** and control-question accuracy does not decrease. It does
 not declare success merely because training loss decreases.
 
-To compare a completed run:
+To compare the retained reports in the prepared directory:
 
 ```bash
-dotnet run --file polish_demo.cs -- --stage compare --output .azure/polish-final
+cp polish-results/{baseline,tuned,training}.json .azure/my-polish-run/
+dotnet run --file polish_demo.cs -- --stage compare --output .azure/my-polish-run
 ```
 
 Do not run `prepare` again in an existing output directory. A completed
