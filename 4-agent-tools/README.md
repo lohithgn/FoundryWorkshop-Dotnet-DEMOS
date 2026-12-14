@@ -13,9 +13,9 @@ USD 300 total. The script prints the real tool result before the answer.
   and Always On in **West US 2**. Foundry remains in **East US 2**.
   The function's JavaScript is deployed inline by Bicep.
   No zip upload, external code package, or manual portal editing is needed.
-- **Foundry Tools:** Python registers the function's OpenAPI contract in a
+- **Foundry Tools:** C# registers the function's OpenAPI contract in a
   temporary toolbox version. Foundry exposes it as an authenticated MCP endpoint.
-- **Local Python:** an Agent Framework agent uses `FoundryToolbox` to discover and
+- **Local C#:** the script uses an MCP client to discover and
   call the tool, with model inference in Foundry. The agent itself is not hosted.
   The toolbox version is deleted in `finally`; the Azure resources remain.
 
@@ -31,11 +31,9 @@ connection string, so no storage keys are read or placed in app settings.
 
 ## Prerequisites
 
-Python 3.10+, Azure CLI with Bicep, an interactive Azure user, model access/quota
+.NET 10 SDK, Azure CLI with Bicep, an interactive Azure user, model access/quota
 in **East US 2**, and resource-creation plus role-assignment permissions.
-Contributor alone cannot assign roles. Foundry Toolbox is a preview dependency;
-the compatible preview hosting integration is explicitly pinned in requirements.
-The hosting package supplies `FoundryToolbox` even though this agent runs locally.
+Contributor alone cannot assign roles. Foundry Toolbox is a preview service.
 No local Node.js is needed to run the demo; Node.js is optional for tool tests.
 
 Public endpoints, Global Standard inference, and storage incur charges and are
@@ -48,7 +46,28 @@ API reported P0v3 capacity. Validate deployment, not just the quota listing.
 
 ## Deploy
 
-From this folder in Bash/Zsh:
+From the repository root, enter this folder in Bash/Zsh:
+
+```bash
+cd 4-agent-tools
+```
+
+Deploy with azd, signing in to both CLIs with the same user and tenant:
+
+```bash
+azd auth login
+az login
+azd env new foundry-lab4
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a
+eval "$(azd env get-values)"
+set +a
+```
+
+Or deploy manually:
 
 ```bash
 az login
@@ -58,9 +77,9 @@ az provider register --namespace Microsoft.Web --wait
 az provider register --namespace Microsoft.Storage --wait
 RESOURCE_GROUP="rg-foundry-agent-tools-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" \
-  --name agent-tools-demo --template-file infra/main.bicep \
+  --name agent-tools-demo --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show \
@@ -88,11 +107,8 @@ cannot be moved to a different region in place.
 # Optional: verify the deployed function independently.
 curl --fail-with-body "$WORKSHOP_TOOL_ENDPOINT/workshop-price?attendees=12"
 
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
-python demo.py --attendees 20
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --attendees 20
 ```
 
 The three endpoint/deployment arguments can replace the environment variables.
@@ -102,10 +118,10 @@ this demo and passes both endpoint outputs automatically.
 ### Presenter talk track
 
 1. Show the tiny pricing function and its OpenAPI `getWorkshopPrice` operation.
-2. Show the toolbox registration and the versioned MCP endpoint in Python.
+2. Show the toolbox registration and the versioned MCP endpoint in C#.
 3. Run it: show `Tool result`, the source marker `workshop-price-tool-v1`, and
    the agent answer. For 20 attendees the tool returns USD 500.
-4. Explain that the business rule runs in Azure, not in the model or local Python;
+4. Explain that the business rule runs in Azure, not in the model or local C#;
    the toolbox provides a reusable, managed tool-discovery surface.
 
 ## Validate and troubleshoot
@@ -113,10 +129,10 @@ this demo and passes both endpoint outputs automatically.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-python -m unittest discover -s . -p 'test_*.py' -v
+dotnet run --file test_demo.cs
 ```
 
-Tests mock Foundry/MCP calls. When Node.js is installed, they also execute the
+Tests use synthetic Foundry/MCP data. When Node.js is installed, they also execute the
 actual deployed JavaScript source for valid counts and invalid input boundaries;
 otherwise that one test is explicitly skipped.
 An infrastructure contract test compiles Bicep locally and checks P0v3, the
@@ -125,7 +141,7 @@ skipped when Azure CLI is unavailable.
 
 ### Live verification on 2026-10-26
 
-Deployed to `rg-foundry-agent-tools-demo`: Foundry in East US 2, and Windows
+The original upstream demo was deployed to `rg-foundry-agent-tools-demo`: Foundry in East US 2, and Windows
 Function hosting/storage in West US 2 on one P0v3 instance. The Function is
 running with Always On and managed-identity host storage.
 
@@ -157,6 +173,8 @@ infrastructure only by deleting the dedicated resource group:
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
+
+For azd: `azd down --purge`.
 
 - [OpenAPI tools and FoundryToolbox integration](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/openapi?pivots=python)
 - [Foundry Toolbox](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/toolbox)

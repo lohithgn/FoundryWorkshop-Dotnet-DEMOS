@@ -77,7 +77,7 @@ sentences for accuracy rather than treating batch completion as factual proof.
 
 ## Prerequisites and availability
 
-The local concepts section only needs Python 3.10+. Cloud sections additionally
+The local concepts section only needs the .NET 10 SDK. Cloud sections additionally
 need Azure CLI/Bicep, `az login`, a subscription, and availability/quota for
 GPT-4.1-mini `2025-04-14` in **GlobalStandard and GlobalBatch**, plus gpt-5-mini
 `2025-08-07` in GlobalStandard. The previously used o4-mini version is
@@ -105,13 +105,36 @@ cost limit; GlobalBatch uses enqueued-token capacity rather than online TPM.
 
 ## Deploy, run, test
 
+From the repository root, enter this folder:
+
+```bash
+cd 0-model-basics
+```
+
 No-cloud walkthrough, from this directory:
 
 ```bash
-python3 demo.py --section concepts
+dotnet run --file demo.cs -- --section concepts
 ```
 
 Cloud deployment and environment setup, also from this directory:
+
+Deploy with azd, signing in to both CLIs with the same user and tenant:
+
+```bash
+azd auth login
+az login
+azd env new foundry-lab0
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a
+eval "$(azd env get-values)"
+set +a
+```
+
+Or deploy manually:
 
 ```bash
 az login
@@ -119,35 +142,32 @@ az account set --subscription YOUR_SUBSCRIPTION_ID
 RG=foundry-lab0
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 mkdir -p .azure
 az deployment group create --name lab0 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/deployment-outputs.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.deployment.value -o tsv)
 export AZURE_OPENAI_REASONING_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.reasoningDeployment.value -o tsv)
 export AZURE_OPENAI_BATCH_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.batchDeployment.value -o tsv)
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s . -p 'test_demo.py' -v
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
-python demo.py --section sampling --samples 3
-python demo.py --section compare --reasoning-effort medium
-python demo.py --section batch --wait-seconds 120
+dotnet run --file demo.cs -- --section sampling --samples 3
+dotnet run --file demo.cs -- --section compare --reasoning-effort medium
+dotnet run --file demo.cs -- --section batch --wait-seconds 120
 ```
 
-`python demo.py` runs all sections: 18 sampling requests, two comparison
+`dotnet run --file demo.cs` runs all sections: 18 sampling requests, two comparison
 requests and one three-request native batch. All cloud operations are paid;
 the code does not fabricate service responses or silently skip failures.
-Sampling and comparison use up to eight OpenAI SDK retries for transient
-inference errors such as HTTP 429; the SDK honors a reasonable service
+Sampling and comparison use up to eight retries for transient
+inference errors such as HTTP 429; the code honors a reasonable service
 `Retry-After` value. Batch submission uses no automatic retries, so a failed
 request is not silently resubmitted as a second paid job.
 If the online deployment's request rate is limited, use
-`python demo.py --request-interval-seconds 7` to space online request starts;
+`dotnet run --file demo.cs -- --request-interval-seconds 7` to space online request starts;
 adjust the interval for your actual quota. Pacing adds wall-clock time but is
 excluded from the printed individual request latency and does not apply to batch.
 Equivalent model flags are `--deployment`, `--reasoning-deployment` and
@@ -158,7 +178,7 @@ CLI/managed identity is active.
 From the repository root, the shared runner discovers number **0**:
 
 ```bash
-python3 deploy.py --subscription YOUR_SUBSCRIPTION_ID --demo 0
+dotnet run --file deploy.cs -- --subscription YOUR_SUBSCRIPTION_ID --demo 0
 ```
 
 It deploys to `rg-foundry-model-basics-demo`, maps all three deployment outputs
@@ -169,8 +189,8 @@ saved endpoint/deployment exports (or values in the root runner's ignored
 deployment record):
 
 ```bash
-python demo.py --section batch --wait-seconds 120
-python demo.py --section batch --batch-id YOUR_EXISTING_BATCH_ID --wait-seconds 0
+dotnet run --file demo.cs -- --section batch --wait-seconds 120
+dotnet run --file demo.cs -- --section batch --batch-id YOUR_EXISTING_BATCH_ID --wait-seconds 0
 ```
 
 The first form reads `.azure/batch-state.json` and never submits a second job
@@ -210,7 +230,7 @@ nonempty text and a `stop` finish reason. Output order can differ from input.
 6. Choose an approach for live customer chat, overnight tagging and a difficult
    scheduling problem. Explain why reasoning and batching can be combined.
 
-Offline tests use explicitly synthetic SDK fixtures. They check probability
+Offline tests use explicitly synthetic fixtures. They check probability
 math, parameter isolation, unsupported reasoning parameters, JSONL shape,
 keyless/environment wiring, persisted resumption and strict result/failure
 handling. They are not evidence of current Azure access or model quality.
@@ -228,6 +248,8 @@ For this standalone resource group:
 ```bash
 az group delete --name foundry-lab0 --yes --no-wait
 ```
+
+For azd: `azd down --purge`.
 
 For the root runner's default resource group:
 
