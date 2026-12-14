@@ -36,20 +36,30 @@ The backend disables local authentication; APIM uses its managed identity.
 Frontend tokens require the signed-in user's object ID and Azure CLI client ID.
 There are no API keys, APIM subscriptions or secrets in code/logs.
 
-From the repository root: `python3 deploy.py --demo 39`.
-From the lab folder, the standalone alternative is
-`python3 deploy_lab.py --prefix rg-foundry`.
-
-For manual ARM deployment only, group creation must include:
+### Deploy with azd
 
 ```bash
-az group create --name rg-foundry-gateway-token-limits-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+```
+
+From the repository root: `dotnet run --file deploy.cs -- --demo 39`.
+From the lab folder, the standalone alternative is
+`dotnet run --file deploy_lab.cs -- --prefix rg-foundry`.
+
+For manual ARM deployment only, create the resource group:
+
+```bash
+az group create --name rg-foundry-gateway-token-limits-demo --location eastus2
 ```
 
 Do not create an unrecorded group before running standalone: it creates fresh
 groups itself and refuses to adopt an unowned group.
 
-Prerequisites: Python 3.10+, signed-in Azure CLI user; resource/role-assignment
+Prerequisites: .NET 10 SDK, signed-in Azure CLI user; resource/role-assignment
 creation and ARM policy-read/**write** permissions for the per-run counter reset,
 APIM Developer availability in `eastus2`, and
 `gpt-4.1-mini` GlobalStandard quota capacity 10 (10 RPM / 10,000 TPM), needed
@@ -61,11 +71,11 @@ on preview Foundry portal gateway APIs.
 
 The ownership-safe standalone runner defaults to `rg-foundry-student-*`; use
 `--prefix rg-foundry` for the recorded presentation group. Unowned/unrecorded
-group reuse is refused; owned groups receive the required security tags again.
+group reuse is refused.
 
 Root mappings: `endpoint` → `AZURE_OPENAI_ENDPOINT`,
 `deployment` → `AZURE_OPENAI_DEPLOYMENT`, optional
-`gatewayEndpoint` → `AI_GATEWAY_ENDPOINT`. `demo.py` loads its own ignored
+`gatewayEndpoint` → `AI_GATEWAY_ENDPOINT`. `demo.cs` loads its own ignored
 `.azure/deployment.json`; recorded gateway outputs override inherited environment.
 Deployment metadata follows `{subscription, resourceGroup, outputs}`.
 
@@ -85,7 +95,10 @@ detected by the run-ID gate and fail rather than share or misattribute counters.
 Leave resources deployed for presentation; delete afterwards:
 
 ```bash
-.venv/bin/python -m unittest -v
+dotnet run --file test_demo.cs
+# For an azd deployment:
+azd down --purge
+# For a manual deployment:
 az group delete --name rg-foundry-gateway-token-limits-demo --yes --no-wait
 ```
 
