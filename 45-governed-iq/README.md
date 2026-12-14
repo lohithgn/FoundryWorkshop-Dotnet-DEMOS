@@ -1,6 +1,6 @@
 # 45 — Permission-native Foundry IQ + Fabric IQ
 
-> **Current full-lab status: BLOCKED.** Native Blob permission checks passed,
+> **Historical full-lab status: BLOCKED.** Native Blob permission checks passed,
 > but no second real user or enabled/licensed synthetic Fabric environment was
 > available. Omitted identity is not a second-user test.
 
@@ -17,7 +17,7 @@ Two **native** integrations, using synthetic data only:
 
 ## Deploy and run
 
-Python 3.11+, Azure CLI/Bicep, signed-in Entra user with resource/role-assignment
+.NET 10 SDK, Azure CLI/Bicep, signed-in Entra user with resource/role-assignment
 rights, supported model quota, and permission-filter preview availability.
 Defaults: Foundry eastus2, Search westus2. Basic Search bills while idle; LRS
 storage and chat/embedding usage also incur charges. Chat capacity **5** and
@@ -25,21 +25,29 @@ embedding capacity **1** are throughput allocations, not prepaid PTUs or spendin
 caps; no Fabric capacity is purchased automatically. Chat capacity 5 avoids
 throttling two ~900-token permission probes.
 
+Deploy with azd from the lab directory (use `demo` for the required group name):
+
+```bash
+azd env new demo
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+```
+
 From the repository root (runtime outputs are mapped/loaded automatically):
 
 ```bash
-python3 deploy.py --demo 45
+dotnet run --file deploy.cs -- --demo 45
 ```
 
 Standalone:
 
 ```bash
-python3 -m venv 45-governed-iq/.venv
-45-governed-iq/.venv/bin/pip install -r 45-governed-iq/requirements.txt
-45-governed-iq/.venv/bin/python 45-governed-iq/deploy_lab.py --infra-only
 cd 45-governed-iq
-.venv/bin/python -m unittest -v
-.venv/bin/python demo.py
+dotnet run --file deploy_lab.cs -- --infra-only
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs
 ```
 
 The standalone wrapper creates the group itself and records
@@ -50,10 +58,10 @@ Fresh default is the requested RG; a previously recorded owned target is retaine
 Equivalent tagged RG command (reference, **not a pre-create step for the wrapper**):
 
 ```bash
-az group create --name rg-foundry-governed-iq-demo --location eastus2 --tags managedBy=foundry-lab-script lab=45-governed-iq SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-governed-iq-demo --location eastus2 --tags managedBy=foundry-lab-script lab=45-governed-iq
 ```
 
-`infra/main.bicep` requires `location` and `principalId` (**User** object ID from
+`infra/resources.bicep` requires `location` and `principalId` (**User** object ID from
 `az ad signed-in-user show --query id -o tsv`). Outputs: `endpoint`, `deployment`,
 `projectEndpoint`, `projectResourceId`, `embeddingDeployment`, `storageEndpoint`,
 `storageResourceId`, `containerResourceId`, `searchEndpoint`, `searchResourceId`,
@@ -111,10 +119,10 @@ no stored keys, tokens, OAuth secrets, or broad directory changes.
 
 ## Cleanup
 
-Basic Search continues billing when idle; stopping Python does not remove Search,
+Basic Search continues billing when idle; stopping .NET does not remove Search,
 Storage, the knowledge source or the persistent Fabric-tool agent. Confirm the
 actual group in `.azure/deployment.json` (a recorded/custom target can differ),
-then delete only this lab's dedicated group:
+then use `azd down --purge` for the azd environment or delete only this lab's dedicated group:
 
 ```bash
 az group delete --name rg-foundry-governed-iq-demo --yes --no-wait
@@ -128,7 +136,7 @@ dedicated profile when finished. Local ignored evidence remains.
 
 ## Current facts and boundaries
 
-Verified against official Learn and installed `azure-ai-projects==2.7.0`:
+Verified against official Learn:
 
 * [Blob native RBAC ingestion](https://learn.microsoft.com/azure/search/search-blob-indexer-role-based-access)
 * [Query-time source identity enforcement](https://learn.microsoft.com/azure/search/search-query-access-control-rbac-enforcement)
@@ -139,13 +147,12 @@ Verified against official Learn and installed `azure-ai-projects==2.7.0`:
 Search preview API `2026-08-01-preview`; no SharePoint app registration is needed
 for this Blob-native variant. Container RBAC is the supported source permission
 model, not arbitrary per-document ACL emulation. Group synchronization and
-revocation can have propagation delays. Pylance transport was unavailable during
-implementation; installed SDK inspection, syntax compilation and unittest are the
-verification fallback. See ignored live report for the exact current execution.
+revocation can have propagation delays. See ignored live report for the exact
+execution.
 
-## Live verification — 2026-11-03
+## Historical live verification — 2026-11-03
 
-**18 offline tests PASS**, Bicep build/lint PASS, and actual ARM deployment PASS in
+**18 historical offline tests PASS**, Bicep build/lint PASS, and actual ARM deployment PASS in
 `rg-foundry-governed-iq-demo` (Foundry eastus2 / Search westus2).
 Native managed source permission synchronization, successful indexing, real
 authorized source read **200**, protected knowledge-base retrieval **1 reference**,
