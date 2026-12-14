@@ -57,12 +57,6 @@ From the repository root: `dotnet run --file deploy.cs -- --demo 39`.
 From the lab folder, the standalone alternative is
 `dotnet run --file deploy_lab.cs -- --prefix rg-foundry`.
 
-For manual ARM deployment only, create the resource group:
-
-```bash
-az group create --name rg-foundry-gateway-token-limits-demo --location eastus2
-```
-
 Do not create an unrecorded group before running standalone: it creates fresh
 groups itself and refuses to adopt an unowned group.
 
