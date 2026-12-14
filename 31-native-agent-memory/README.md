@@ -217,7 +217,9 @@ Infrastructure/model deployments remain after execution. After confirming the
 subscription/resource group, delete the dedicated lab group:
 
 ```bash
+# Either, if you deployed with azd:
 azd down --purge
+# Or, if you deployed manually:
 az group delete --subscription "<subscription-id>" \
   --name rg-foundry-native-agent-memory-demo --yes --no-wait
 ```

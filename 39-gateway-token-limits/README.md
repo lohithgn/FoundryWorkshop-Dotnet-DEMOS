@@ -66,7 +66,7 @@ az group create --name rg-foundry-gateway-token-limits-demo --location eastus2
 Do not create an unrecorded group before running standalone: it creates fresh
 groups itself and refuses to adopt an unowned group.
 
-Prerequisites: .NET 10 SDK, signed-in Azure CLI user; resource/role-assignment
+Prerequisites: .NET 10 SDK (10.0.300+), signed-in Azure CLI user; resource/role-assignment
 creation and ARM policy-read/**write** permissions for the per-run counter reset,
 APIM Developer availability in `eastus2`, and
 `gpt-4.1-mini` GlobalStandard quota capacity 10 (10 RPM / 10,000 TPM), needed

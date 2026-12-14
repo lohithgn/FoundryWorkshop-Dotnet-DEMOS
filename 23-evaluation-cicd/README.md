@@ -231,8 +231,15 @@ until permissions, budget and required checks are deliberately configured.
 Delete cloud evaluation/run and stored response artifacts in the Foundry project
 if retaining the project; IDs are in the report. For the disposable lab:
 
+If you deployed with azd:
+
 ```bash
 azd down --purge
+```
+
+If you deployed manually:
+
+```bash
 az group delete -n "$RG" --yes --no-wait
 ```
 

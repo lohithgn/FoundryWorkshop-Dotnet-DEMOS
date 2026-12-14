@@ -77,7 +77,9 @@ dotnet build demo.cs
 dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+# Either, if you deployed with azd:
 azd down --purge
+# Or, if you deployed manually:
 az group delete -n "$RG" --yes
 ```
 

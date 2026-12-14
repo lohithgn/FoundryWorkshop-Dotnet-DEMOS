@@ -102,8 +102,15 @@ the uniquely owned skill is then deleted. Cleanup errors surface explicitly.
 An interrupted process may require recovery using the printed names. Responses
 remain subject to service retention policies. Infrastructure stays deployed:
 
+If you deployed with azd:
+
 ```bash
 azd down --purge
+```
+
+If you deployed manually:
+
+```bash
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
 

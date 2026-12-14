@@ -224,8 +224,15 @@ Delete the dedicated group after the presentation; this removes the persistent
 agent/project, connection secret, Document Intelligence, Function plan and
 Storage together. Do not delete a group shared with unrelated resources.
 
+If you deployed with azd:
+
 ```bash
 azd down --purge
+```
+
+If you deployed manually:
+
+```bash
 az group delete --name rg-foundry-document-intelligence-demo --yes
 ```
 

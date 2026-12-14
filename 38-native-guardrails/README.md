@@ -56,7 +56,7 @@ custom-blocklist intervention is observed.
 ## Run
 
 Azure CLI must be signed in as a user with resource creation, role assignment,
-ARM read and Cognitive Services OpenAI User permissions. .NET 10 SDK is required.
+ARM read and Cognitive Services OpenAI User permissions. .NET 10 SDK (10.0.300+) is required.
 The native agent gate additionally uses Foundry User on the project, assigned by
 the template. Both deployments need `gpt-4.1-mini` `2025-04-14` GlobalStandard
 quota: capacity 3 for the model baseline plus 5 for the agent baseline.

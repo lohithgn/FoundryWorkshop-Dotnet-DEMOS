@@ -317,7 +317,9 @@ The app removes its unique index, but interrupted runs may leave one. Index dele
 does not stop Search service costs: delete this lab's dedicated resource group.
 
 ```sh
+# Either, if you deployed with azd:
 azd down --purge
+# Or, if you deployed manually:
 az group delete --name "$RG" --yes --no-wait
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az logout
 rm -rf .identity-b .azure

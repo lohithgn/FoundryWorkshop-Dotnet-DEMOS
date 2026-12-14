@@ -84,8 +84,15 @@ The template grants the presenter Cognitive Services OpenAI User and deploys
 GPT-4.1-mini `2025-04-14`, GlobalStandard capacity 10 in East US 2 by default.
 GlobalStandard processing may leave the account region; use synthetic input only.
 
+If you deployed with azd:
+
 ```bash
 azd down --purge
+```
+
+If you deployed manually:
+
+```bash
 az group delete -n "$RG" --yes
 ```
 

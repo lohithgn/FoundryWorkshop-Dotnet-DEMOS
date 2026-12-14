@@ -166,8 +166,15 @@ identify known resources for manual cleanup; expiry is not proof of deletion.
 Delete only this lab's dedicated resource group after checking its actual name
 from deployment output and the selected subscription:
 
+If you deployed with azd:
+
 ```bash
 azd down --purge
+```
+
+If you deployed manually:
+
+```bash
 az group delete --subscription "<subscription-id>" --name rg-foundry-skill-data-analyst-demo --yes --no-wait
 ```
 

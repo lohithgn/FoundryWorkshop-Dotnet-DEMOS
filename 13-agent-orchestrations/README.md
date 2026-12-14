@@ -16,7 +16,7 @@ The workflows orchestrate **locally**; Foundry performs model inference.
 
 ## Deploy
 
-Requires the .NET 10 SDK, Azure CLI with Bicep, `jq`, an interactive Azure user with resource
+Requires the .NET 10 SDK (10.0.300+), Azure CLI with Bicep, `jq`, an interactive Azure user with resource
 creation and role-assignment permissions, and Foundry project/model availability.
 Bicep creates one keyless account, project, `gpt-4.1-mini` (`2025-04-14`, Global
 Standard) deployment, and presenter Foundry User RBAC. Endpoints are public.

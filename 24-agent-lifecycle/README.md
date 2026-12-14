@@ -154,8 +154,15 @@ creates new uniquely named application/agent resources for inspectability.
 The final endpoint deliberately stays published to the known-good version.
 Delete the disposable group (including application/deployment/model/project):
 
+If you deployed with azd:
+
 ```bash
 azd down --purge
+```
+
+If you deployed manually:
+
+```bash
 az group delete -n lab24-lifecycle --yes --no-wait
 ```
 

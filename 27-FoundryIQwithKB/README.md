@@ -37,7 +37,7 @@ customer records. No external documents are downloaded or copied.
 
 ## Prerequisites and cost
 
-- .NET 10 SDK, Azure CLI with Bicep, and interactive `az login`.
+- .NET 10 SDK (10.0.300+), Azure CLI with Bicep, and interactive `az login`.
 - Permission to create resources and role assignments, including the
   **Foundry Project Manager** role used to create project connections.
 - Quota for `gpt-4.1-mini` (`2025-04-14`, Global Standard) and

@@ -125,7 +125,7 @@ an account key when the agent's request fails.
 ## Validate and troubleshoot
 
 ```powershell
-az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep build --file infra/main.bicep --stdout | Out-Null
 az bicep lint --file infra/main.bicep
 dotnet run --file test_demo.cs
 dotnet run --file test_deploy_lab.cs

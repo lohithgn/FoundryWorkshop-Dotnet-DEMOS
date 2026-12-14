@@ -275,8 +275,15 @@ the hosting plan's charges.
 
 After the workshop:
 
+If you deployed with azd:
+
 ```bash
 azd down --purge
+```
+
+If you deployed manually:
+
+```bash
 az group delete --name rg-browser-runbook --yes --no-wait
 ```
 
