@@ -7,7 +7,7 @@ The application sends normal chat requests; it contains no cache, vector
 comparison, Redis client, or embedding calls.
 
 ```text
-Python / any chat client
+.NET / any chat client
   -> APIM Consumption: validate caller, semantic-cache-lookup
        -> Foundry text-embedding-3-small -> Azure Managed Redis / RediSearch
        -> HIT: return the stored response
@@ -41,7 +41,7 @@ lookup. Check regional availability and current prices before deploying.
 
 ## Deploy
 
-Requires Python 3.10+, Azure CLI/Bicep, a signed-in user with resource creation
+Requires .NET 10 SDK, Azure CLI/Bicep, a signed-in user with resource creation
 and role-assignment permissions, APIM Consumption and Managed Redis availability,
 and quota for `gpt-4.1-mini` (`2025-04-14`, Global Standard) and
 `text-embedding-3-small` (`1`, Global Standard). Endpoints are public for this workshop.
@@ -79,20 +79,33 @@ semantic lookup and storage. Redeploy the updated template to register the
 registration, which can be removed from APIM after validation without deleting
 Redis.
 
+Deploy with azd from this folder:
+
+```bash
+azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd env set AZURE_SCORE_THRESHOLD 0.15
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+```
+
 From this folder, the standalone runner provisions resources, runs offline tests,
-and runs the live demo; its recorded group can later be removed with `cleanup.py`:
+and runs the live demo; its recorded group can later be removed with `cleanup.cs`:
 
 ```bash
 az login
-python3 deploy_lab.py --location eastus2
+dotnet run --file deploy_lab.cs -- --location eastus2
 ```
 
 If Azure reports `CacheCapacityUnavailable` for `Balanced_B0`, you can explicitly
 try a larger Balanced SKU in the same region:
 
 ```bash
-python3 deploy_lab.py --location eastus2 --redis-sku Balanced_B1
-python3 deploy_lab.py --location swedencentral --redis-sku Balanced_B1
+dotnet run --file deploy_lab.cs -- --location eastus2 --redis-sku Balanced_B1
+dotnet run --file deploy_lab.cs -- --location swedencentral --redis-sku Balanced_B1
 ```
 
 Supported workshop choices are `Balanced_B0` (default), `Balanced_B1`,
@@ -114,9 +127,9 @@ az provider register --namespace Microsoft.ApiManagement --wait
 az provider register --namespace Microsoft.Cache --wait
 RESOURCE_GROUP="rg-foundry-semantic-cache-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 \
     scoreThreshold=0.15 cacheDuration=300
 ```
@@ -140,17 +153,14 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" 
 **The endpoint output now points to APIM (`https://...azure-api.net/ai`),
 not directly to Foundry.** Existing deployments must be redeployed and their
 environment variables refreshed. The repository-wide runner already maps these
-outputs; `python3 ../deploy.py --demo 7` also deploys and exercises this lab.
+outputs; `dotnet run --file ../deploy.cs -- --demo 7` also deploys and exercises this lab.
 
 ## Run and present
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
-python demo.py --session workshop-1
-python demo.py --session workshop-1
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --session workshop-1
+dotnet run --file demo.cs -- --session workshop-1
 ```
 
 Each normal run uses a fresh cache-session partition, so its first request starts
@@ -213,9 +223,10 @@ Semantic similarity can still return an incorrect, stale, or unsafe answer.
 ## Validate, troubleshoot, and clean up
 
 ```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
-python -m unittest discover -s . -p 'test_*.py' -v
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
+dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
 ```
 
 Offline tests verify ordinary gateway requests, response-ID observations,
@@ -235,7 +246,9 @@ Delete resources promptly to stop standing charges:
 
 ```bash
 # Standalone runner deployment only:
-python3 cleanup.py
+dotnet run --file cleanup.cs
+# azd deployment only:
+azd down --purge
 # Manual deployment only (deletes the entire dedicated workshop group):
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
