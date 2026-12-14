@@ -12,30 +12,39 @@ If generation is unavailable, the optimizer still attempts the documented two-ro
 
 ## Run
 
-Requires Python 3.10+, Azure CLI/Bicep, a signed-in Entra user with resource
+Requires the .NET 10 SDK, Azure CLI/Bicep, a signed-in Entra user with resource
 creation/role-assignment rights and Foundry User (assigned by Bicep), both model
 quotas below, and native dataset-generation/evaluation/optimizer availability.
 SDK serialization and successful deployment alone do not prove preview access.
 
 ```bash
-python3 deploy.py --demo 44 --location eastus2
+dotnet run --file deploy.cs -- --demo 44 --location eastus2
+```
+
+Deploy with azd:
+
+```bash
+cd 44-evaluation-optimizer
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
 ```
 
 Manual path:
 
 ```bash
 cd 44-evaluation-optimizer
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python -m unittest -q
+dotnet run --file test_demo.cs
 az login
 az account set --subscription "<subscription-id>"
 mkdir -p .azure
-az group create --name rg-foundry-evaluation-optimizer-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --resource-group rg-foundry-evaluation-optimizer-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
+az group create --name rg-foundry-evaluation-optimizer-demo --location eastus2
+az deployment group create --resource-group rg-foundry-evaluation-optimizer-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
-.venv/bin/python demo.py --preflight
-.venv/bin/python demo.py
+dotnet run --file demo.cs -- --preflight
+dotnet run --file demo.cs
 ```
 
 Root invocation needs no manual runtime exports: the root supplies existing outputs, and the script reads its own `.azure/deployment.json` `{subscription, resourceGroup, outputs}` for the optimizer deployment.
@@ -54,9 +63,9 @@ Required ARM parameters: `location`, `principalId` (User). Optional: `accountNam
 
 ## Verification and evidence
 
-27 offline tests pass for native payload serialization, immutable dataset reference and metadata tag repair/read-back, rejecting changed content or nonpersisted tags, explicit unoptimized baseline, reporting actual failed-candidate errors, budget/disjoint holdout, actual-model tool-call lineage, diverse evaluators and required native grounding/tool mapping, rejecting missing/nonfinite evaluator scores, score/link/mutation requirements, rejecting training-screen scores as heldout evidence, approval/rejection, and timeout cancellation. Bicep and Python syntax compiled. Pylance was unavailable; actual SDK signatures/runtime serialization and focused unittest were used.
+Historical Python verification: 27 offline tests passed for native payload serialization, immutable dataset reference and metadata tag repair/read-back, rejecting changed content or nonpersisted tags, explicit unoptimized baseline, reporting actual failed-candidate errors, budget/disjoint holdout, actual-model tool-call lineage, diverse evaluators and required native grounding/tool mapping, rejecting missing/nonfinite evaluator scores, score/link/mutation requirements, rejecting training-screen scores as heldout evidence, approval/rejection, and timeout cancellation. Bicep and Python syntax compiled. Pylance was unavailable; actual SDK signatures/runtime serialization and focused unittest were used. This does not validate the .NET implementation.
 
-Actual ARM deployment: **succeeded**, `rg-foundry-evaluation-optimizer-demo`, East US 2, subscription `1217c203-6c76-47b4-b61c-9bba62dc8e02`. Both model deployments and Entra project preflight succeeded. **Historical standalone verification:** native dataset generation passed for `catalog-qna-fe0799cbfa`, version `1.0`, exactly two generated samples. Native optimizer job `opt_2ea02df647694c88af7064d88b93894c` succeeded and generated a real instruction mutation. Generation used 11,320 tokens; optimizer stage reported 2,178 optimizer-model tokens plus agent/evaluator usage.
+Historical Python ARM deployment: **succeeded**, `rg-foundry-evaluation-optimizer-demo`, East US 2, subscription `1217c203-6c76-47b4-b61c-9bba62dc8e02`. Both model deployments and Entra project preflight succeeded. **Historical standalone verification:** native dataset generation passed for `catalog-qna-fe0799cbfa`, version `1.0`, exactly two generated samples. Native optimizer job `opt_2ea02df647694c88af7064d88b93894c` succeeded and generated a real instruction mutation. Generation used 11,320 tokens; optimizer stage reported 2,178 optimizer-model tokens plus agent/evaluator usage.
 
 **Important native API observation:** candidate evaluation links pointed to two training-screen pricing rows, while the baseline link pointed to the refund holdout. The native service did not expose a candidate refund-holdout run for this screened candidate. Comparing those scores would be invalid. The implementation therefore requires an explicit additional native-cloud heldout evaluation of both configurations, with matching query, candidate IDs, response IDs, and independent evaluation/run IDs. It never treats training-screen scores as heldout evidence. Exact final heldout decision and live status are in `.azure/live-report.json`.
 
@@ -64,11 +73,11 @@ The historical explicit native heldout evaluation passed, run `evalrun_8c1be5569
 
 Native evaluator breadth: **PASS**, run `evalrun_15901f904d41452ea0ecc66e25872445`; both actual tool traces scored **5/5 for groundedness, relevance, and tool-call accuracy** (six native scores, zero errors). Overall **PASS**, exit 0. Agent-reference function-tool requests encountered connection failures; the documented alternative measures actual model Responses tool calls directly, while optimization continues to target a native prompt agent. Native validation also required mapping `tool_definitions` into groundedness when that column is present; this is implemented and regression-tested. Saved native responses were read back before evaluating, not regenerated during the mapping fix.
 
-**Root replay failures and verified producer changes:** native generation returned `securityControl`/`securityExemption`, not the mandatory `SecurityControl`/`SecurityExemption`, even though the request contained the correct keys. The documented DatasetVersion metadata update supports adding/updating tags; native PUT plus GET successfully repaired the existing generated version without changing its ID, version, or content URI. That repair is now in the producer for every new generation.
+**Root replay failures and verified producer changes:** The documented DatasetVersion metadata update supports adding/updating tags; native PUT plus GET successfully repaired the existing generated version without changing its ID, version, or content URI. That repair is now in the producer for every new generation.
 
 The root optimizer job `opt_0c96c7916fed469ca3d0908dd59d340b` reported `succeeded`, but its only nonbaseline candidate actually **failed** with `candidate_screening_stalled`: “Candidate screening stopped without an accepted improvement before this candidate completed full validation.” Its baseline already scored 1.0, leaving no higher bounded score to accept. This was **BLOCKED**, not a completed comparison or a cancellation. The current baseline deliberately has instruction-quality headroom; its facts are unchanged and no candidate is fabricated locally. Native job status, termination reason, candidate summary, and actual candidate failures are persisted and included in blocker messages. A service-level `succeeded` with no completed generated candidate cannot pass the feature gate.
 
-**Final exact root replay: PASS, exit 0.** One `python3 deploy.py --demo 44` invocation deployed infrastructure, passed 27 offline tests/preflight, and completed all native stages:
+**Historical Python root replay: PASS, exit 0.** One root-runner invocation deployed infrastructure, passed 27 offline tests/preflight, and completed all native stages:
 
 - Generated dataset `catalog-qna-c2326d0c54`, version `1.0`, job `datagen-c52f05e7284b41ffbc203ddd6df58897`. Native metadata PUT/GET preserved the dataset identity/content URI and persisted both exact mandatory tags. All three retained generated dataset versions were independently verified tagged.
 - Cloud evaluator breadth run `evalrun_f9db715eca1e4cfda422229877f13832` passed all required scores.
@@ -76,7 +85,7 @@ The root optimizer job `opt_0c96c7916fed469ca3d0908dd59d340b` reported `succeede
 - The separate same-question cloud heldout run `evalrun_548f46aed7cf4164a5243f12aec8b628` scored actual returned configurations **0.4 baseline versus 1.0 candidate**: **APPROVE**, `promoted=false`. These independent heldout scores—not training-screen scores—control the gate. Ties still reject, as covered by regression tests and the historical tie run.
 - The temporary optimizer agent was deleted; project listing confirmed no remaining agents. No jobs were resubmitted. Exact root transcript and native evidence are `.azure/root-replay-terminal.log` and `.azure/live-report.json`.
 
-Any missing core stage results in `BLOCKED`, exit 1. `demo.py --stage evaluator` retries only that stage while preserving native dataset/optimizer evidence; `demo.py --stage holdout` evaluates existing native optimizer output without resubmitting optimization. SDK/Pydantic can warn when serializing Foundry's Azure-specific grader extension into OpenAI's base grader schema; the real service read-back and all six scores were verified, and report serialization suppresses only that known serialization warning.
+Any missing core stage results in `BLOCKED`, exit 1. `dotnet run --file demo.cs -- --stage evaluator` retries only that stage while preserving native dataset/optimizer evidence; `dotnet run --file demo.cs -- --stage holdout` evaluates existing native optimizer output without resubmitting optimization.
 
 Ignored `.azure/` contains root-compatible deployment state, ARM/live transcripts, generation job and dataset IDs, real agent response/tool-call IDs, native evaluator outputs, exact optimizer request/job/candidates, held-out decision, and cleanup evidence. No access tokens or authentication secrets are stored.
 
@@ -95,6 +104,8 @@ After inspecting evidence, delete only the dedicated lab group (confirm the
 subscription and actual name, especially when using a custom runner prefix):
 
 ```bash
+azd down --purge
+# Or:
 az group delete --name rg-foundry-evaluation-optimizer-demo --yes --no-wait
 ```
 
@@ -105,11 +116,11 @@ proof that all server-side work stopped immediately.
 
 - [Agent optimizer overview](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-optimizer-overview): comparative cloud baseline/candidates, prompt/hosted support, and supported optimization models.
 - [Optimize a prompt agent](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/quickstart-optimize-prompt-agent).
-- [Current official SDK optimization sample](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/samples/agents/optimization/sample_optimization_job_basic.py): native comparative API.
-- [Native generated Q&A dataset sample](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/samples/datasets/sample_dataset_generation_job_simpleqna_with_prompt_source.py).
+- [Current official SDK optimization sample](https://github.com/Azure/azure-sdk-for-python/tree/main/sdk/ai/azure-ai-projects/samples/agents/optimization): native comparative API.
+- [Native generated Q&A dataset sample](https://github.com/Azure/azure-sdk-for-python/tree/main/sdk/ai/azure-ai-projects/samples/datasets).
 - [Dataset version create/update API](https://learn.microsoft.com/en-us/python/api/azure-ai-projects/azure.ai.projects.operations.datasetsoperations?view=azure-python-preview) and [mutable tags](https://learn.microsoft.com/en-us/python/api/azure-ai-projects/azure.ai.projects.models.datasetversion?view=azure-python-preview).
-- [Cloud builtin evaluator example](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/samples/evaluations/sample_evaluations_builtin_with_inline_data.py).
-- [Native tool-call accuracy evaluator](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/samples/evaluations/agentic_evaluators/sample_tool_call_accuracy.py).
+- [Cloud builtin evaluator example](https://github.com/Azure/azure-sdk-for-python/tree/main/sdk/ai/azure-ai-projects/samples/evaluations).
+- [Native tool-call accuracy evaluator](https://github.com/Azure/azure-sdk-for-python/tree/main/sdk/ai/azure-ai-projects/samples/evaluations/agentic_evaluators).
 - [Native model Responses and Entra authentication](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses).
 
-Verified `azure-ai-projects==2.9.0` exposes the comparative prompt-agent API, unlike older SDKs or portal-only documentation. No retired Foundry workflow is created.
+The comparative prompt-agent API is used. No retired Foundry workflow is created.

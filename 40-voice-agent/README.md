@@ -16,8 +16,8 @@ with exit status 1; text-only or simulated execution never passes this smoke.
 
 ## Prerequisites and preview
 
-- Python 3.10+, Azure CLI/Bicep and `az login` as a user with resource creation
-  and role-assignment permissions. Entra `AzureCliCredential` only; local auth
+- .NET 10 SDK (10.0.300+), Azure CLI/Bicep and `az login` as a user with resource creation
+  and role-assignment permissions. Entra Azure CLI user tokens only; local auth
   is disabled and no API keys, tokens or OAuth secrets are stored.
 - **Subscription access to the prompt voice agent preview**, a supported
   project region, and a managed voice model available to that project.
@@ -28,47 +28,50 @@ with exit status 1; text-only or simulated execution never passes this smoke.
   before provisioning. It explicitly leaves preview access unverified.
   If rejected, review the service error and request the documented preview
   access; don't substitute ordinary realtime chat or local speech orchestration.
-- Native APIs use the official `azure-ai-projects[voice]==2.10.0` SDK.
-  The lab installs its own `.venv`; no shared environment is changed.
+- Native APIs use REST and WebSocket calls.
 
 ## Run
 
 From the repository root:
 
 ```bash
-python3 deploy.py --demo 40 --location eastus2
+dotnet run --file deploy.cs -- --demo 40 --location eastus2
 ```
 
-The root runner installs requirements, runs offline tests, deploys and calls
-`demo.py` without microphone interaction. Standard mappings are
+The root runner runs offline tests, deploys and calls
+`demo.cs` without microphone interaction. Standard mappings are
 `endpoint -> AZURE_OPENAI_ENDPOINT`, `projectEndpoint -> FOUNDRY_PROJECT_ENDPOINT`,
 and `deployment -> AZURE_OPENAI_DEPLOYMENT`. Optional `FOUNDRY_VOICE_AGENT_MODEL`
 overrides the managed model; `FOUNDRY_VOICE_AGENT_NAME` overrides the saved name.
 The script also reads root-shaped `.azure/deployment.json`, so replay needs no
-manual output exports:
+manual output exports.
+
+Deploy with azd:
 
 ```bash
 cd 40-voice-agent
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m unittest -v
-.venv/bin/python demo.py --preflight --location eastus2
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+```
+
+Manual deployment:
+
+```bash
+cd 40-voice-agent
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs -- --preflight --location eastus2
 az bicep build --file infra/main.bicep --stdout
 az bicep lint --file infra/main.bicep
 mkdir -p .azure
-az group create --name rg-foundry-voice-agent-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --resource-group rg-foundry-voice-agent-demo --name voice-agent-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" -o json > .azure/arm-deployment.json
-.venv/bin/python - <<'PY'
-import json, subprocess
-from pathlib import Path
-arm = json.loads(Path(".azure/arm-deployment.json").read_text())
-subscription = subprocess.check_output(["az", "account", "show", "--query", "id", "-o", "tsv"], text=True).strip()
-Path(".azure/deployment.json").write_text(json.dumps({"subscription": subscription, "resourceGroup": "rg-foundry-voice-agent-demo", "outputs": arm["properties"]["outputs"]}, indent=2))
-PY
-.venv/bin/python demo.py
+az group create --name rg-foundry-voice-agent-demo --location eastus2
+az deployment group create --resource-group rg-foundry-voice-agent-demo --name voice-agent-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+dotnet run --file demo.cs
 ```
 
-The standalone commands save outputs; the root runner saves the required
+The standalone commands save outputs; the root runner saves the
 `{subscription,resourceGroup,outputs}` envelope automatically.
 Standalone replay can instead supply `FOUNDRY_PROJECT_ENDPOINT`.
 Bicep exposes `location`, `principalId`, `accountName`, `projectName` and
@@ -76,10 +79,10 @@ Bicep exposes `location`, `principalId`, `accountName`, `projectName` and
 
 ## Evidence and cost
 
-Verified in this subscription on 2026-11-03: **16 offline tests passed**,
+Historical Python verification in this subscription on 2026-11-03: **16 offline tests passed**,
 Bicep build/lint and EastUS2 ARM deployment succeeded, and the native managed
 spoken WebSocket turn, both transcripts, persisted conversation and stereo
-recording all passed live. The authoritative replay result is `.azure/live-report.json`.
+recording all passed live. This does not validate the .NET implementation. The authoritative replay result is `.azure/live-report.json`.
 
 All runtime evidence stays in ignored `.azure/`: `deployment.json`,
 `preflight.json`, `agent.json`, `session.json`, `conversation.json`,
@@ -91,10 +94,11 @@ Resources and the saved agent **remain deployed**. Managed voice inference,
 transcription/synthesis and retained conversation audio can be billable;
 preview availability is not a promise of free usage or an SLA. There is no
 reserved model capacity in this template. Delete the isolated RG when finished:
-`az group delete --name rg-foundry-voice-agent-demo --yes --no-wait`.
+`az group delete --name rg-foundry-voice-agent-demo --yes --no-wait`, or run
+`azd down --purge` for the azd environment.
 
 The committed synthetic WAV was generated locally with macOS `say`, Samantha,
-145 words/minute, mono PCM16 24 kHz. `python3 generate_audio.py` regenerates it
+145 words/minute, mono PCM16 24 kHz. `dotnet run --file generate_audio.cs` regenerates it
 on macOS; the fixed committed bytes run unchanged on Linux/Windows. No personal
 data, cloud TTS service or microphone recording is included.
 
@@ -102,9 +106,9 @@ data, cloud TTS service or microphone recording is included.
 
 - [Native voice prompt agent quickstart](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/prompt-voice-agent)
 - [Managed model, VAD and transcription configuration](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-voice-agent)
-- [Official spoken-audio SDK sample](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/samples/agents/voice/sample_voice_agent_realtime_audio_conversation_async.py)
+- [Official spoken-audio SDK sample](https://github.com/Azure/azure-sdk-for-python/tree/main/sdk/ai/azure-ai-projects/samples/agents/voice)
 - [Native recording download](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/prompt-voice-agent#read-the-conversation-back)
 
 The official SDK sample and current Learn pages were fetched before implementing
-the APIs; installed SDK signatures, actual unit tests and live service responses
+the APIs; actual unit tests and historical live service responses
 are the validation sources. Pylance was unavailable in this session.
