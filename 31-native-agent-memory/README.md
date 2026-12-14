@@ -7,8 +7,8 @@ delete one user's memory without deleting the other's.
 This uses the **real preview Foundry Memory Store APIs**, not SQLite, a local
 dictionary, a vector database substitute, or saved chat history:
 
-- `beta.memory_stores.create` with chat **and embedding** deployments.
-- `begin_update_memories`: Foundry extracts user-profile memories from the seed
+- Create a memory store with chat **and embedding** deployments.
+- `update_memories`: Foundry extracts user-profile memories from the seed
   conversation's user message. It must preserve the exact synthetic blend code.
 - `search_memories`: retrieve only the authenticated user's explicit scope.
 - `delete_scope`: forget all memories in the first user's scope; search twice
@@ -78,7 +78,7 @@ trusted backend input; this lab deliberately does not send it.
 
 ## Prerequisites and authentication-only preflight
 
-- Python 3.10+, Azure CLI with Bicep, and two **different real Entra users in the
+- .NET 10 SDK, Azure CLI with Bicep, and two **different real Entra users in the
   same tenant** able to acquire delegated Graph tokens and call `/me`.
 - Deployment permissions including role assignment creation.
 - A region with preview Memory Store support and quota for GPT-4.1-mini
@@ -101,10 +101,7 @@ export SECOND_AZURE_CONFIG_DIR="$PWD/.azure/user2"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions
 # In that second login, select the OTHER real user.
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py --preflight
+dotnet run --file demo.cs -- --preflight
 ```
 
 Protect both CLI caches; do not commit or share them. `--preflight` authenticates
@@ -119,46 +116,54 @@ After the preflight succeeds, from the repository root, retain both exported
 identity variables and use the existing runner:
 
 ```bash
-python3 deploy.py --subscription "<subscription-id>" --demo 31
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 31
 ```
 
-The root runner automatically runs `demo.py --preflight` before provider
+The root runner automatically runs `demo.cs --preflight` before provider
 registration or resource-group changes. The explicit preflight above is also
-useful for checking authentication independently. Other provisioning tools must
+useful for checking authentication independently. Manual provisioning must
 run it explicitly before deployment: the live entry point cannot undo
 infrastructure already provisioned externally. The template
 accepts `principalId` and `location` and returns `endpoint`, `deployment`,
 `projectEndpoint`, and `embeddingDeployment` for the shared runner contract.
 
+Deploy with azd from this folder:
+
+```bash
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+```
+
 Standalone deployment, from this folder:
 
 ```bash
-python demo.py --preflight
+dotnet run --file demo.cs -- --preflight
 RG=rg-foundry-native-agent-memory-demo
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 az deployment group create --name lab31 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.deployment.value -o tsv)
 export AZURE_OPENAI_EMBEDDING_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.embeddingDeployment.value -o tsv)
-python demo.py
+dotnet run --file demo.cs
 ```
 
-The Bicep template disables API keys, enables public networking for the workshop,
-and applies the repository's security tags. GlobalStandard processing may occur
+The Bicep template disables API keys and enables public networking for the workshop.
+GlobalStandard processing may occur
 outside the resource region. Use synthetic coffee preferences only: user object
 IDs, temporary resource IDs, preferences and actual returned usage are printed.
 
 ## Limits, errors and costs
 
-This is preview software pinned to `azure-ai-projects==2.7.0`. The SDK's update
-poller returns `MemoryStoreUpdateCompletedResult.memory_operations` directly,
-not an extra `.result` wrapper; operation kinds are `create`/`update`/`delete`.
-The installed SDK wire-format tests cover the actual message serialization,
-polling and deserialization, not just hand-written stand-in payloads.
+This uses preview Memory Store REST APIs. Update results contain
+`memory_operations`; operation kinds are `create`/`update`/`delete`.
 
 - A successful run makes **five model response requests**, two native extraction
   operations, and multiple native searches. Extraction and search can incur chat
@@ -168,11 +173,11 @@ polling and deserialization, not just hand-written stand-in payloads.
   Exact random-code extraction/recall is a narrow teaching assertion, not a
   memory quality or universal isolation benchmark.
 - Extraction and each search-state wait are bounded to **180 seconds**;
-  Foundry HTTP reads and OpenAI requests to **60 seconds**, connections to
-  **15 seconds** for the project client. Native SDK poller timeout is a wait
+  Foundry HTTP requests to **60 seconds**, connections to
+  **15 seconds** for the project client. The polling timeout is a wait
   bound, not server-side cancellation; a cloud update can still be in flight
   when cleanup starts. Network operations/cleanup can extend total elapsed time.
-- Automatic SDK HTTP retries are disabled. No inference/search error is treated
+- Automatic HTTP retries are disabled. No inference/search error is treated
   as empty memory. Failed, superseded, empty or incomplete extraction, wrong
   scope, leaked code, invalid JSON, wrong answer, deletion rejection, timeout or
   cleanup failure exits nonzero. 403/RBAC propagation, 429/quota, unsupported
@@ -184,14 +189,13 @@ polling and deserialization, not just hand-written stand-in payloads.
 ## Offline validation versus live verification
 
 ```bash
-python -m unittest discover -s . -p 'test_demo.py' -v
-az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
+dotnet run --file test_demo.cs
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
-Tests are offline: actual SDK model instances, mocked service boundaries, and
-the installed SDK's real native-memory operations through an in-memory HTTP
-transport. They check extraction, independent conversations/no history replay,
+Tests are offline, with mocked service boundaries and native-memory operations
+through an in-memory HTTP transport. They check extraction, independent conversations/no history replay,
 scopes, native search, forgetting, failure handling and cleanup. They do **not**
 prove live extraction quality, identity permissions or Foundry availability.
 No Azure deployment or paid request was used to validate this implementation.
@@ -210,6 +214,7 @@ Infrastructure/model deployments remain after execution. After confirming the
 subscription/resource group, delete the dedicated lab group:
 
 ```bash
+azd down --purge
 az group delete --subscription "<subscription-id>" \
   --name rg-foundry-native-agent-memory-demo --yes --no-wait
 ```
@@ -230,7 +235,7 @@ AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az logout
   search and delete](https://learn.microsoft.com/azure/foundry/agents/how-to/memory-usage)
   (reviewed 26 October 2026; page dated 6 October 2026).
 - [Memory concepts](https://learn.microsoft.com/azure/foundry/agents/concepts/what-is-memory)
-- [Azure AI Projects Python SDK](https://learn.microsoft.com/python/api/overview/azure/ai-projects-readme)
+- [Azure AI Projects .NET SDK](https://learn.microsoft.com/dotnet/api/overview/azure/ai.projects-readme)
 
 The official guide offers both auto-writing tools and low-level API workflows;
 this lab intentionally selects the latter for deterministic forgetting semantics.
