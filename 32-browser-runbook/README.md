@@ -49,7 +49,7 @@ successful registration.
 
 ## Prerequisites and availability — read before deploying
 
-- Python 3.11+, Node.js 22+ for offline fixture tests, Azure CLI/Bicep and `az login`.
+- .NET 10 SDK, Node.js 22+ for offline fixture tests, Azure CLI/Bicep and `az login`.
 - Permission to provision Cognitive Services, App Service, Storage and
   `Microsoft.LoadTestService` resources, plus permission to create role assignments.
   Register those providers if required. The deployer's resource permissions are
@@ -67,7 +67,7 @@ successful registration.
   Workspace availability, remote MCP access and model availability are separate checks.
 - A **Browser Automation project connection** using **project managed identity**,
   created manually after provisioning. This is an explicit prerequisite, not a
-  pretend-success ARM connection resource. The SDK connection ID is an ARM resource
+  pretend-success ARM connection resource. The connection ID is an ARM resource
   ID, **not** the workspace ID, `wss://` browser endpoint, or remote MCP URL.
 
 The lab was validated offline only. No Azure deployment, browser allocation or
@@ -75,19 +75,34 @@ paid model request was performed during implementation.
 
 ## Provision and connect
 
-From this folder:
+Deploy with azd from the repository root:
+
+```bash
+cd 32-browser-runbook
+az login
+az account set --subscription "<subscription-id>"
+azd auth login
+export BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace
+azd env new "<env>"
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_LOCATION eastus
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd env set BROWSER_AUTOMATION_CONNECTION_NAME "$BROWSER_AUTOMATION_CONNECTION_NAME"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Alternatively, from this folder:
 
 ```bash
 export BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python demo.py --preflight
+dotnet run --file demo.cs -- --preflight
 mkdir -p .azure
 az login
-az group create --name rg-browser-runbook --location eastus --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-browser-runbook --location eastus
 az deployment group create \
   --resource-group rg-browser-runbook \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
 ```
@@ -128,7 +143,7 @@ Alternatively, copy the full connection resource ID from its details:
 
 ```bash
 export BROWSER_AUTOMATION_PROJECT_CONNECTION_ID='/subscriptions/.../resourceGroups/.../providers/Microsoft.CognitiveServices/accounts/.../projects/.../connections/...'
-.venv/bin/python demo.py --verify-services
+dotnet run --file demo.cs -- --verify-services
 ```
 
 `--preflight` is **configuration-only**: it checks that a syntactically valid
@@ -161,21 +176,21 @@ supplies the downstream Playwright authentication. No API keys are required.
 ## Run and explicitly decide
 
 ```bash
-.venv/bin/python demo.py
+dotnet run --file demo.cs
 ```
 
 Review the printed action, actual managed-tool completion evidence and rejection
 verification. To leave it unapproved, use the printed cleanup command:
 
 ```text
-python demo.py --run-id <printed-run-id> --cleanup
+dotnet run --file demo.cs --framework net10.0 -- --run-id <printed-run-id> --cleanup
 ```
 
 Only if you want the **synthetic** registration created, use the exact printed
-approval command, using this folder's `.venv/bin/python`:
+approval command, from this folder:
 
 ```text
-python demo.py --run-id <printed-run-id> --approve-action <printed-action-sha256>
+dotnet run --file demo.cs --framework net10.0 -- --run-id <printed-run-id> --approve-action <printed-action-sha256>
 ```
 
 The angle-bracket values above are instructions to copy actual run output, not
@@ -201,15 +216,15 @@ Complete the manual connection/preview prerequisites before the runner's live st
 From the repository root, the runner command is:
 
 ```bash
-BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace python3 deploy.py --demo 32 --location eastus
+BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace dotnet run --file deploy.cs -- --demo 32 --location eastus
 ```
 
 Before that command mutates providers/groups, the runner automatically invokes
-`32-browser-runbook/.venv/bin/python 32-browser-runbook/demo.py --preflight`
+`dotnet run --file 32-browser-runbook/demo.cs -- --preflight`
 with the same environment. The runner does not create the connection: on a first
 deployment its live step will fail until you manually create `browser-workspace`
 in the newly provisioned project. After that setup, use this lab's
-`--verify-services`, then `demo.py`; do not repeatedly reprovision merely to
+`--verify-services`, then `demo.cs`; do not repeatedly reprovision merely to
 retry a missing manual connection. If both connection environment variables are
 set, the full-ID variable takes precedence; clear stale IDs before using a name.
 
@@ -261,6 +276,7 @@ the hosting plan's charges.
 After the workshop:
 
 ```bash
+azd down --purge
 az group delete --name rg-browser-runbook --yes --no-wait
 ```
 
@@ -270,13 +286,13 @@ from `.azure`. Do not remove deployment outputs while a run still needs cleanup.
 ## Offline validation
 
 ```bash
-.venv/bin/python -m unittest discover -s . -p test_demo.py -v
-.venv/bin/python -m compileall -q demo.py test_demo.py
-az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
+dotnet run --file test_demo.cs
+node --test fixture/test.js
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
-Tests mock Azure/model/MCP boundaries, check installed SDK serialization and
+Tests mock Azure/model/MCP boundaries, check
 Responses function-call shapes, reject model-text-only evidence, verify
 approval/action binding and no retry after ambiguous failure, and exercise
 session/toolbox cleanup and pending-file replay guards. They also execute the
@@ -287,7 +303,7 @@ submission, receipt records and deletion.
 ### Verified references
 
 - [Foundry Browser Automation](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/browser-automation):
-  Python SDK **2.8.0+**, native `BrowserAutomationToolboxTool`, connection ID and MI setup.
+  native `BrowserAutomationToolboxTool`, connection ID and MI setup.
 - [Playwright Workspaces remote MCP](https://learn.microsoft.com/azure/app-testing/playwright-cloud-browsers/how-to-playwright-workspaces-remote-mcp):
   preview access, endpoint format, tool names/parameters and session lifecycle.
 - [Foundry Toolbox](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/toolbox):
@@ -298,6 +314,5 @@ submission, receipt records and deletion.
 - [Azure Functions dedicated hosting](https://learn.microsoft.com/azure/azure-functions/dedicated-plan):
   Basic-tier support, Always On and continuous plan billing.
 
-Installed SDK signatures/serialization were inspected, and Bicep resource schemas
-were checked against the Bicep tooling before build/lint. Those offline checks do
+Bicep resource schemas were checked against the Bicep tooling before build/lint. Those offline checks do
 not prove subscription entitlement, deployment success or live browser execution.

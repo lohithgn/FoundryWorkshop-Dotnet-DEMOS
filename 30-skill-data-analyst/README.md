@@ -13,7 +13,7 @@ and PNG chart. No local analysis or fabricated-artifact fallback exists.
    bytes. It injects the downloaded text into the agent's instructions.
 3. It uploads six synthetic attendance/cost CSV rows, creates a uniquely named
    native container with that input file, and attaches the built-in
-   `CodeInterpreterTool` to a temporary prompt-agent version.
+   Code Interpreter tool to a temporary prompt-agent version.
 4. One paid Responses request, pinned to that agent version, asks the sandbox
    to calculate totals and create `report.json` and `attendance-cost.png`.
 5. The harness requires completed native tool calls in its container, executed
@@ -44,21 +44,18 @@ native tool. No local subprocess execution, Toolbox, MCP, or hosted agent is use
 
 ## Prerequisites and preview caveats
 
-- Python 3.10+, Azure CLI/Bicep, and `az login` as an interactive user.
+- .NET 10 SDK, Azure CLI/Bicep, and `az login` as an interactive user.
 - Resource deployment and role-assignment permissions; the template assigns
   Foundry User (formerly Azure AI User) to that user at account scope.
 - GPT-4.1-mini `2025-04-14` GlobalStandard quota/availability in the selected
   region (default `eastus2`).
 - Both preview Skills operations and native Code Interpreter, container
   creation/content/deletion and Responses agent references must be supported by
-  your Foundry project/region/model. SDK method availability alone does not
-  establish service support. `allow_preview=True` enables preview headers.
+  your Foundry project/region/model. API availability alone does not
+  establish service support.
 
-The installed SDK types/signatures were checked with `azure-ai-projects==2.7.0`
-and its transitive `openai==3.35.1` in offline validation. The Projects dependency
-owns the compatible OpenAI range; do not independently install an incompatible
-OpenAI major version. Some current Learn examples use auto-created containers;
-this lab uses the SDK-supported explicit container ID so its sandbox can be
+Some current Learn examples use auto-created containers;
+this lab uses an explicit container ID so its sandbox can be
 deleted even if inference fails. Unsupported explicit containers or other
 preview routes fail visibly; no auto-container or local fallback is attempted.
 
@@ -67,7 +64,7 @@ disabled in Bicep. Public networking is enabled for workshop convenience.
 GlobalStandard processing may occur outside the resource region. Only synthetic
 data is uploaded. The harness is noninteractive once Azure CLI login is available.
 
-**Live retries on 2026-11-09:** deployment, skill upload and native sandbox calls
+**Live retries with the Python harness on 2026-11-09:** deployment, skill upload and native sandbox calls
 completed, but an initial response omitted execution logs. After explicitly
 including Code Interpreter outputs, the next response returned real logs and
 calculated the expected totals, but the model did not print the required marker;
@@ -86,12 +83,26 @@ From the repository root:
 
 ```bash
 az login
-python3 deploy.py --subscription "<subscription-id>" --demo 30
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 30
 ```
 
 The root runner discovers this folder; Bicep exposes `endpoint`, `deployment`,
-and `projectEndpoint`, accepts `principalId`/`location`, and applies the
-repository's `SecurityControl`/`SecurityExemption` tags.
+and `projectEndpoint`, and accepts `principalId`/`location`.
+
+Deploy with azd from the repository root:
+
+```bash
+cd 30-skill-data-analyst
+az login
+az account set --subscription "<subscription-id>"
+azd auth login
+azd env new "<env>"
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
 
 Alternatively, deploy manually from this folder:
 
@@ -101,24 +112,21 @@ az account set --subscription "<subscription-id>"
 RG=rg-foundry-skill-data-analyst-demo
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 az deployment group create --name lab30 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.deployment.value -o tsv)
 ```
 
-Then install dependencies and run from this folder. For an existing deployment,
+Then run from this folder. For an existing deployment,
 set the two environment variables to its project endpoint and deployment name
 instead:
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
-python demo.py --save-artifacts
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --save-artifacts
 ```
 
 Default: verified downloads remain in memory and are discarded at exit.
@@ -159,6 +167,7 @@ Delete only this lab's dedicated resource group after checking its actual name
 from deployment output and the selected subscription:
 
 ```bash
+azd down --purge
 az group delete --subscription "<subscription-id>" --name rg-foundry-skill-data-analyst-demo --yes --no-wait
 ```
 
@@ -170,19 +179,19 @@ Optionally remove locally saved user artifacts with
 From this folder:
 
 ```bash
-.venv/bin/python -m unittest discover -s . -p test_demo.py -v
-az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
+dotnet run --file test_demo.cs
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
-Tests exercise real SDK response/tool/citation shapes at mocked network
+Tests exercise response/tool/citation shapes at mocked network
 boundaries: pinned skill roundtrip, happy path, independent fixture oracle,
 missing/failed tool evidence, malformed/foreign citations, downloaded content,
 optional persistence, creation failures, cleanup failures, unique names, CLI
-timeouts/Entra/preview configuration, and API signatures. They make no paid calls.
+timeouts/Entra/preview configuration. They make no paid calls.
 
 ## Official references
 
 - [Native Code Interpreter and container-file downloads](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/code-interpreter)
 - [Foundry skills and direct injection](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/skills)
-- [Azure AI Projects Python reference](https://learn.microsoft.com/python/api/azure-ai-projects/azure.ai.projects)
+- [Azure AI Projects .NET reference](https://learn.microsoft.com/dotnet/api/overview/azure/ai.projects-readme)

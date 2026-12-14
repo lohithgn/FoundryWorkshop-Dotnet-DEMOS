@@ -49,7 +49,7 @@ To reproduce the PDFs deterministically after intentionally editing the manifest
 ```bash
 cd 34-document-intelligence
 node tools/generate-samples.js
-.venv/bin/python -m unittest -v
+dotnet run --file test_demo.cs
 ```
 
 The generator requires no npm packages. Store the regenerated PDFs with the
@@ -62,7 +62,7 @@ tool, usable from the portal **without a local function-call loop**.
 
 ## Prerequisites and costs
 
-- Python 3.10+, Node.js 22+ (offline tool tests), Azure CLI and Bicep.
+- .NET 10 SDK, Node.js 22+ (offline tool tests), Azure CLI and Bicep.
 - `az login` as a user allowed to create resources, assign roles, read Function
   host keys, create project connections and create/invoke Foundry agents.
 - East US 2 Document Intelligence S0 availability and `gpt-4.1-mini`
@@ -92,30 +92,44 @@ From the repository root:
 
 ```bash
 az login
-python3 deploy.py --demo 34
+dotnet run --file deploy.cs -- --demo 34
 ```
 
-The shared runner discovers the lab, builds/lints Bicep, installs its isolated
-dependencies, runs Python and Node tests, deploys resources and runs the live
+The shared runner discovers the lab, builds/lints Bicep, builds the application,
+runs .NET and Node tests, deploys resources and runs the live
 quality gate. It saves outputs and live logs under this lab's ignored `.azure/`.
+
+Deploy with azd from the repository root:
+
+```bash
+cd 34-document-intelligence
+az login
+az account set --subscription "<subscription-id>"
+azd auth login
+azd env new "<env>"
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+```
 
 Alternatively, deploy manually:
 
 ```bash
 cd 34-document-intelligence
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m unittest -v
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
-az group create --name rg-foundry-document-intelligence-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+dotnet run --file test_demo.cs
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
+az group create --name rg-foundry-document-intelligence-demo --location eastus2
 mkdir -p .azure
 az deployment group create --name document-intelligence-demo \
   --resource-group rg-foundry-document-intelligence-demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query properties.outputs -o json > .azure/deployment.json
-.venv/bin/python demo.py
+dotnet run --file demo.cs
 ```
 
 For manual deployment, register `Microsoft.CognitiveServices`, `Microsoft.Web`,
@@ -146,10 +160,10 @@ and `WORKSHOP_TOOL_ENDPOINT`.
 Recheck the already saved agent/connection without changing either:
 
 ```bash
-.venv/bin/python demo.py --ask-only --repetitions 1
+dotnet run --file demo.cs -- --ask-only --repetitions 1
 ```
 
-There is no local tool execution in this mode. Python only sends requests and
+There is no local tool execution in this mode. The .NET app only sends requests and
 assesses the returned cloud tool evidence. The portal may render JSON differently;
 the machine-readable contract is tested through the same saved agent.
 
@@ -171,7 +185,7 @@ The gate requires:
 - Strict seven-key agent JSON, matching the actual tool operation and values.
 - Two independent requests per document by default, all must pass.
 
-The expanded twelve-PDF corpus passed the shared deployment command on
+The expanded twelve-PDF corpus passed the shared Python deployment command on
 2026-10-27: **12/12 direct analyses, 24/24 cloud agent requests and 96/96 agent
 field comparisons**. All 36 operations had distinct service IDs and matching
 repository PDF hashes. All six missing-total agent cases required review;
@@ -211,6 +225,7 @@ agent/project, connection secret, Document Intelligence, Function plan and
 Storage together. Do not delete a group shared with unrelated resources.
 
 ```bash
+azd down --purge
 az group delete --name rg-foundry-document-intelligence-demo --yes
 ```
 

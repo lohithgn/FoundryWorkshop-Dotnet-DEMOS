@@ -17,7 +17,7 @@ answer is a failed demonstration, never replaced with a fixture.
 
 ## Scope and prerequisites
 
-- Python 3.10+, Azure CLI/Bicep, interactive `az login`.
+- .NET 10 SDK, Azure CLI/Bicep, interactive `az login`.
 - Azure resource creation/role-assignment rights, GPT-4.1-mini `2025-04-14`
   GlobalStandard quota, and preview Foundry Skills API support.
 - Bicep grants the presenter Foundry User at account scope. Keys are disabled.
@@ -42,7 +42,25 @@ From the repository root:
 
 ```bash
 az login
-python3 deploy.py --subscription "<subscription-id>" --demo 33
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 33
+```
+
+Deploy with azd from the repository root:
+
+```bash
+cd 33-skill-release-governance
+az login
+az account set --subscription "<subscription-id>"
+azd auth login
+azd env new "<env>"
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --regression
 ```
 
 Standalone, from this folder:
@@ -51,17 +69,14 @@ Standalone, from this folder:
 az login
 RESOURCE_GROUP=rg-foundry-skill-release-governance-demo
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep --parameters principalId="$PRINCIPAL_ID"
+  --template-file infra/resources.bicep --parameters principalId="$PRINCIPAL_ID"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.deployment.value -o tsv)
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s . -p 'test_*.py' -v
-python demo.py
-python demo.py --regression
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --regression
 ```
 
 The last command is intentionally expected to exit nonzero. It creates its own
@@ -72,12 +87,12 @@ There is no local fallback if the service cannot store or download versions.
 ## Offline validation and cleanup
 
 ```bash
-python -m unittest discover -s . -p 'test_*.py' -v
-az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep lint --file infra/main.bicep
+dotnet run --file test_demo.cs
+az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/resources.bicep
 ```
 
-Tests mock cloud boundaries and check the installed SDK request models, promotion
+Tests mock cloud boundaries and check promotion
 ordering, pinned isolation, regression failure, rollback, and cleanup. They do
 not establish live preview availability or model behavior.
 
@@ -88,6 +103,7 @@ An interrupted process may require recovery using the printed names. Responses
 remain subject to service retention policies. Infrastructure stays deployed:
 
 ```bash
+azd down --purge
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
