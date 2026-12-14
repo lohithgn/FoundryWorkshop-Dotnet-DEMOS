@@ -7,7 +7,7 @@ The script prints the selected team, expected team, latency, and toy accuracy.
 
 ## Deploy
 
-Requires Python 3.10+, Azure CLI with Bicep, `az login` as a user, resource
+Requires .NET 10 SDK, Azure CLI with Bicep, `az login` as a user, resource
 creation and role-assignment permissions, and Microsoft-Decision-1 access/quota
 in the selected region. The standalone template deploys one Foundry account,
 the Microsoft model (version `1`, Data Zone Standard, capacity `10`), and presenter
@@ -31,15 +31,27 @@ deployment name, service response, and Azure request ID when available.
 
 Run from this folder:
 
+Deploy with azd:
+
+```bash
+azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+```
+
 ```bash
 az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RESOURCE_GROUP="rg-foundry-decision-model-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.endpoint.value -o tsv)"
@@ -54,11 +66,8 @@ not OpenAI chat completions. No project or generative model is required.
 ## Run and present
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
-python demo.py --ticket "Please send me a copy of my invoice."
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --ticket "Please send me a copy of my invoice."
 ```
 
 Show the `choice` question and its fixed criteria in the script. Run the three
@@ -77,15 +86,18 @@ ARM reported 10 requests/minute, while observed runtime throttling was stricter.
 Do not assume changing capacity guarantees the nominal request rate.
 Deployment outputs and successful transcripts are retained locally in ignored
 `.azure/deployment.json`, `.azure/live-default-verified.log`, and
-`.azure/live-custom-verified.log`. Five offline tests and Bicep lint passed.
+`.azure/live-custom-verified.log`. Offline tests and Bicep lint passed.
 Resources remain deployed; inference is billable.
 
 ## Validate, costs, and cleanup
 
 ```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
-python -m unittest discover -s . -p 'test_*.py' -v
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
+dotnet run --file test_demo.cs
+# azd deployment only:
+azd down --purge
+# Manual deployment only:
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
 

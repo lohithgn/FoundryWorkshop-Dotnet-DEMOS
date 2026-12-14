@@ -7,7 +7,7 @@ scores. This is not a local string comparison presented as a Foundry evaluation.
 
 ## Deploy
 
-Requires Python 3.10+, Azure CLI with Bicep, resource creation and role-assignment
+Requires .NET 10 SDK, Azure CLI with Bicep, resource creation and role-assignment
 permissions, and Foundry Agent Service/cloud evaluation support and model quota
 in the selected region. Cloud response evaluation uses preview Foundry APIs.
 The template creates a Foundry account, project, `gpt-4.1-mini` deployment
@@ -16,15 +16,27 @@ for evaluator inference. API keys are disabled; endpoints are public.
 
 Run from this folder:
 
+Deploy with azd:
+
+```bash
+azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+```
+
 ```bash
 az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RESOURCE_GROUP="rg-foundry-agent-evaluation-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.projectEndpoint.value -o tsv)"
@@ -35,10 +47,7 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" 
 ## Run and present
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
+dotnet run --file demo.cs
 ```
 
 1. Show the agent's two answers and their stored response IDs.
@@ -68,7 +77,7 @@ asked the **project-scoped cloud evaluator** to retrieve those IDs using
 `azure_ai_responses` / `response_retrieval`. Live testing on 2026-10-26 showed
 the same newly stored response was retrievable through the agent client
 (HTTP 200, identical text), but not through the project client (HTTP 404).
-`store=True` did not make the response available in that other scope.
+`store: true` did not make the response available in that other scope.
 
 The fix uses the documented custom-dataset route: send the exact `query` and
 `response`, alongside `response_id`, using inline `jsonl` / `file_content`,
@@ -86,7 +95,7 @@ evaluator; it does not substitute generated answers or local scoring.
 - Independently read the run/items back from Azure and checked both response IDs.
 - Confirmed temporary agent deletion with a separate HTTP 404 readback.
 - Serialized project/model deployment after an actual ARM `RequestConflict`.
-- Eight regression tests and Bicep lint passed.
+- Regression tests and Bicep lint passed.
 
 Evidence is retained locally in ignored `.azure/live-before-fix.log`,
 `.azure/response-scope-probe.json`, `.azure/live-after-fix.log`, and
@@ -97,9 +106,13 @@ incorrect product claims. This small lab does not verify groundedness or accurac
 ## Validate, costs, and cleanup
 
 ```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
-python -m unittest discover -s . -p 'test_*.py' -v
+az bicep build --file infra/resources.bicep --stdout > /dev/null
+az bicep lint --file infra/resources.bicep
+dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
+# azd deployment only:
+azd down --purge
+# Manual deployment only:
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
