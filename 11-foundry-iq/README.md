@@ -18,7 +18,7 @@ IQ deployment.
 
 ## Deploy
 
-Requires Python 3.10+, Azure CLI with Bicep, an interactive Azure user with resource
+Requires the .NET 10 SDK, Azure CLI with Bicep, an interactive Azure user with resource
 creation and role-assignment permissions, a region supporting agentic retrieval,
 and `gpt-4.1-mini` quota. The template deploys:
 
@@ -39,6 +39,21 @@ and `gpt-4.1-mini` quota. The template deploys:
 
 Run from this folder in Bash/Zsh:
 
+Deploy with azd:
+
+```bash
+az login
+azd auth login
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd env set AZURE_SEARCH_LOCATION westus2
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Or deploy manually:
+
 ```bash
 az login
 az account set --subscription "<subscription-id>"
@@ -46,9 +61,9 @@ az provider register --namespace Microsoft.CognitiveServices --wait
 az provider register --namespace Microsoft.Search --wait
 RESOURCE_GROUP="rg-foundry-foundry-iq-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create -g "$RESOURCE_GROUP" -n demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 searchLocation=westus2
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" -n demo \
   --query properties.outputs.endpoint.value -o tsv)"
@@ -99,21 +114,18 @@ use a new dedicated resource group when changing its region.
 The root runner supports the same override:
 
 ```bash
-python3 deploy.py --demo 11 --location eastus2 --search-location westus2
+dotnet run --file deploy.cs -- --demo 11 --location eastus2 --search-location westus2
 ```
 
-Run that command from the repository root. The lab-specific `deploy_lab.py`
+Run that command from the repository root. The lab-specific `deploy_lab.cs`
 also uses the template's West US 2 Search default; its `--location` changes
 the Foundry/resource-group region, not Search.
 
 ## Run and present
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
-python demo.py --question "Is the workshop free, and do I need prior AI experience?"
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --question "Is the workshop free, and do I need prior AI experience?"
 ```
 
 1. Show the three fact sheets and the index -> knowledge source -> knowledge base
@@ -162,8 +174,11 @@ This historical run does not verify the new project-enabled template.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-python -m unittest discover -s . -p 'test_*.py' -v
+dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
 az group delete --name "$RESOURCE_GROUP" --yes
+# Or, for azd:
+azd down --purge
 ```
 
 Offline tests check account/project identities, project RBAC and endpoint

@@ -1,4 +1,4 @@
-# Microsoft Agent Framework - What is Microsoft Entra Agent ID?
+# .NET - What is Microsoft Entra Agent ID?
 
 A tiny workshop tutor calls Foundry **as its own Entra Agent ID**, not as the
 presenter. Show three things:
@@ -7,7 +7,7 @@ presenter. Show three things:
 2. Its **child agent identity** is a special service principal with a sponsor.
    Its object ID and client ID are the same.
 3. Bicep grants that child identity **Cognitive Services OpenAI User** on just
-   this demo's Foundry account. The Agent Framework tutor uses its token.
+   this demo's Foundry account. The tutor uses its token.
 
 This is a real Agent ID token exchange, not a renamed ordinary app registration.
 There is no user delegation, Graph data access, agent user account, or hosted app.
@@ -19,7 +19,7 @@ see [recorded test results](../tests.md).
 
 ## Prerequisites
 
-- Python 3.10+, Azure CLI with Bicep, and **PowerShell 7** (`pwsh`).
+- The .NET 10 SDK, Azure CLI with Bicep, and **PowerShell 7** (`pwsh`).
 - A tenant with Entra Agent ID enabled and permission to create blueprints and
   agents, for example **Agent ID Developer**.
 - An administrator able to consent to the explicit Graph delegated scopes in
@@ -58,16 +58,31 @@ It sets these environment variables in the current PowerShell process:
 Only non-secret IDs are saved to `.azure/identity.json`, including partial progress
 for cleanup on failure. The secret/token is never printed or written to a file.
 Do not enable PowerShell tracing/transcription or HTTP debug logging.
-Run subsequent commands in this same session so child Python processes inherit
+Run subsequent commands in this same session so child .NET processes inherit
 the variables. Rerunning setup with existing state fails rather than creating
 duplicate identities.
 
 Client secrets are for **local development only**. Production should use the
 recommended identity SDK and managed identity federation or certificates with
-proper token caching/refresh. The Python demo deliberately exposes Learn's two
+proper token caching/refresh. The .NET demo deliberately exposes Learn's two
 short token requests for teaching; it acquires tokens for one short run only.
 
 ## 2. Deploy Azure infrastructure (same PowerShell session)
+
+Deploy with azd:
+
+```powershell
+az login
+azd auth login
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)
+azd env set ENTRA_AGENT_IDENTITY_ID $env:ENTRA_AGENT_ID
+azd up
+azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }
+```
+
+Or deploy manually:
 
 ```powershell
 az login
@@ -75,8 +90,8 @@ az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 $group = "rg-foundry-entra-agent-id-demo"
 $presenter = az ad signed-in-user show --query id -o tsv
-az group create --name $group --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g $group -n demo --template-file infra/main.bicep `
+az group create --name $group --location eastus2
+az deployment group create -g $group -n demo --template-file infra/resources.bicep `
   --parameters "principalId=$presenter" "agentIdentityId=$env:ENTRA_AGENT_ID" location=eastus2
 $env:AZURE_OPENAI_ENDPOINT = az deployment group show -g $group -n demo `
   --query properties.outputs.endpoint.value -o tsv
@@ -92,17 +107,12 @@ is intentional; Bicep doesn't pretend to create them.
 ## 3. Run and present
 
 ```powershell
-python3 -m venv .venv
-./.venv/bin/python -m pip install -r requirements.txt
-./.venv/bin/python demo.py
+dotnet run --file demo.cs
 ```
-
-These commands target macOS/Linux PowerShell. On Windows use
-`./.venv/Scripts/python.exe` instead of `./.venv/bin/python`.
 
 The script prints the blueprint and agent IDs, requests a blueprint exchange token
 using `fmi_path`, exchanges it for the **child's** Cognitive Services token, and
-passes that token to the Agent Framework OpenAI client. Foundry authorizes the
+passes that token to the OpenAI REST API. Foundry authorizes the
 request using the agent's account-scoped role. Raw tokens are not displayed.
 Open **Entra ID -> Agents** in the admin center to show the real blueprint,
 child identity, sponsor, and sign-in activity (logs may take time to appear).
@@ -116,10 +126,11 @@ an account key when the agent's request fails.
 ```powershell
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-./.venv/bin/python -m unittest discover -s . -p 'test_*.py' -v
+dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
 ```
 
-Offline tests cover the two-stage token flow, credential errors, framework token
+Offline tests cover the two-stage token flow, credential errors, token
 wiring, and a mocked execution of the PowerShell Graph setup. No tenant changes
 are made by tests. Allow time for both Graph consent and Azure RBAC propagation.
 403 at provisioning means check tenant scopes/roles; 403 at inference means check
@@ -133,6 +144,8 @@ authenticated PowerShell session, an authorized blueprint owner/admin can run:
 
 ```powershell
 az group delete --name $group --yes
+# Or, for azd:
+azd down --purge
 $ids = Get-Content .azure/identity.json -Raw | ConvertFrom-Json
 # Only delete the objects whose IDs were recorded for this demo:
 if ($ids.agentIdentityId) {
