@@ -2,7 +2,7 @@
 
 A collection of **47 standalone labs (numbered 0-46)** for Microsoft Foundry and Microsoft
 Agent Framework. Each lab combines a small synthetic scenario, deployable
-infrastructure, Python code, tests, and presentation/cleanup instructions.
+infrastructure, C# code, tests, and presentation/cleanup instructions.
 Some orchestration runs locally; other labs create managed prompt agents,
 hosted runtimes, or service-native tools. These are deliberately distinguished
 in the lab descriptions.
@@ -33,24 +33,35 @@ integration is not a general publication lab.
 
 ## Deploy and test selected labs
 
-Requires Python 3.10-3.13 for running all demos (the red-teaming SDK restricts
-Python versions), Azure CLI, Bicep (`az bicep version`), and an interactive
+Requires the .NET 10 SDK, Azure CLI, Bicep (`az bicep version`), and an interactive
 Azure user with resource creation and role-assignment permissions. See each
 demo's prerequisites for model quota and access requirements.
 
-The shared runner uses POSIX virtual-environment paths (`.venv/bin/python`);
-run it on macOS, Linux or WSL. Lab 12's separate tenant setup additionally uses
+Lab 12's separate tenant setup additionally uses
 PowerShell. Windows users should follow each lab's platform-specific guidance
 rather than assuming every Bash example runs unchanged in PowerShell.
+
+Deploy with azd from a lab folder, for example:
+
+```bash
+cd 0-model-basics
+az login
+azd auth login
+azd env new <env>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+cd ..
+```
 
 Prefer selecting a small subset rather than
 deploying every resource and running every paid operation at once:
 
 ```bash
 az login
-python3 deploy.py --subscription "<subscription-id>" --demo 0
-python3 deploy.py --subscription "<subscription-id>" --demo 1
-python3 deploy.py --subscription "<subscription-id>" --demo 20 --demo 25
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 0
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 1
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 20 --demo 25
 ```
 
 `--demo` accepts a demo number or exact folder name and can be repeated. Selected
@@ -77,14 +88,15 @@ and saving outputs, but before paid agent/dataset/optimizer runs. Lab 42 must
 be selected separately with a supported location, for example:
 
 ```bash
-python3 deploy.py --demo 42 --location swedencentral
-python3 deploy.py --demo 43 --demo 44
+dotnet run --file deploy.cs -- --demo 42 --location swedencentral
+dotnet run --file deploy.cs -- --demo 43 --demo 44
 ```
 
 Their model/project access checks do not prove advance permission to create
 agent IAM assignments. Read each lab's role requirements before deployment.
-All nine additions are implemented and Azure-deployed, with 178 passing local
-tests. Current native live gates remain blocked for lab 43 (agentic-token
+All nine additions were previously Azure-deployed, with 178 passing local
+tests in the earlier implementation. Current native live gates remain blocked
+for lab 43 (agentic-token
 issuance; tenant/service cause unresolved) and lab 45 (second real user and
 enabled/licensed Fabric prerequisites). Lab 46's API gates passed, but its
 portal Control Plane UI is not verified. See [verification results](./tests.md)
@@ -112,8 +124,8 @@ these prerequisites before any Azure changes and passes only the non-secret
 agent ID to Bicep. The blueprint secret is not a deployment parameter or output.
 Labs 21 and 31 additionally require `AZURE_TENANT_ID` and `SECOND_AZURE_CONFIG_DIR`,
 an isolated Azure CLI configuration authenticated as a different real user in
-the same tenant. The runner invokes each selected lab's `--preflight` after installing
-its dependencies but before provider registration or resource creation. Its
+the same tenant. The runner invokes each selected lab's `--preflight` after running
+its local tests but before provider registration or resource creation. Its
 README documents the Graph checks; lab 21 also covers optional restricted-group setup.
 Labs 23 and 24 require their documented evaluation/publishing permissions and
 regional API support. Lab 23's workflow, protected environment, scoped managed
@@ -143,7 +155,7 @@ separate supported region. Live lab 17 required West US 2 Search because East
 US 2 lacked capacity:
 
 ```bash
-python3 deploy.py --demo 17 --location eastus2 --search-location westus2
+dotnet run --file deploy.cs -- --demo 17 --location eastus2 --search-location westus2
 ```
 
 Keep this override on subsequent deployments to that resource group: Azure
@@ -151,13 +163,8 @@ cannot move an existing Search service to another region in place.
 
 ### Required workshop tags
 
-Every lab deployment assigns `SecurityControl=Ignore` and
-`SecurityExemption=StorageAccountKeyAccess` to its resource group and every
-taggable resource, including model deployments and Foundry projects. The
-standalone lab scripts preserve their `managedBy` and `lab` ownership tags.
+The standalone lab scripts preserve their `managedBy` and `lab` ownership tags.
 Resource tags are explicit because Azure does not inherit resource-group tags.
-Lab 24 also sets both tags under `properties.tags` when creating or updating its
-Agent Applications and managed agent deployments at runtime.
 
 Azure does not support resource tags on role assignments, federated identity
 credentials, policy assignments, API Management API policy resources, individual
@@ -165,27 +172,24 @@ Function definitions, Blob services, Blob containers,
 Blob lifecycle management policies, and Foundry project connections used by
 these templates. Entra directory
 objects and data-plane objects are not
-ARM-tagged resources. These objects are excluded; their taggable parent resources
-receive both tags.
+ARM-tagged resources.
 
-These changes apply on deployment; they do not retroactively update resources
-already running in Azure. Redeploy the infrastructure to update existing tags.
 The root runner also executes paid live demos, so use a lab's documented
 `az group create` and `az deployment group create` commands for infrastructure-only
-updates. Tag values must retain the exact casing shown above.
+updates.
 
 The script:
 
-1. Discovers every immediate demo folder containing `infra/main.bicep` or
-   `requirements.txt`, rejecting incomplete folders rather than silently skipping them.
-2. Compiles/lints Bicep, creates/reuses each demo's `.venv`, installs its
-   requirements, and runs its local unit tests before making Azure changes.
+1. Discovers every immediate demo folder containing `infra/main.bicep`,
+   rejecting selected folders missing `demo.cs` or `test_demo.cs`.
+2. Compiles/lints Bicep, builds each selected `demo.cs`, and runs its
+   local tests before making Azure changes.
 3. Registers the resource providers referenced by the compiled templates and creates a dedicated resource group
    named `<prefix>-<demo-folder-without-number-prefix>-demo` for each demo.
-4. Deploys the existing template, passing `principalId` and `location`.
+4. Deploys `infra/resources.bicep`, passing `principalId` and `location`.
 5. Saves deployment outputs to `<demo>/.azure/deployment.json`, maps the `endpoint`
    output plus optional `deployment`, `embeddingDeployment`, `projectEndpoint`, and `toolEndpoint`
-   outputs to the demo's environment, and runs `demo.py`.
+   outputs to the demo's environment, and runs `demo.cs`.
    Foundry IQ also uses `searchEndpoint`; Entra Agent ID uses `agentIdentityId`.
    Prompt injection uses `contentSafetyEndpoint` for its separate safety classifier.
    Fundamentals uses `deniedEndpoint` for its intentional authorization failure;
@@ -228,9 +232,9 @@ Red-team reports/SDK logs may contain disturbing safety-test text; do not
 project raw transcripts or commit them.
 
 To add another demo, use the same folder convention: `infra/main.bicep`,
-`requirements.txt`, `demo.py`, and `test_demo.py`. Templates must accept `principalId`
+`infra/resources.bicep`, `demo.cs`, and `test_demo.cs`. Templates must accept `principalId`
 and `location` and expose a string output `endpoint`, plus `deployment` when
-using an inference model; Python demos consume `AZURE_OPENAI_DEPLOYMENT` when
+using an inference model; .NET demos consume `AZURE_OPENAI_DEPLOYMENT` when
 applicable and the endpoint appropriate to their API, exit
 nonzero on failure, and validate the live response. Account-level inference uses
 `AZURE_OPENAI_ENDPOINT`; project APIs use `FOUNDRY_PROJECT_ENDPOINT` from
@@ -308,7 +312,7 @@ Lab 27 additionally uses `searchResourceId`, `storageEndpoint`, and
 - [Cross-project fleet governance](./46-fleet-governance/README.md)
 - [Backlog](./BACKLOG.md)
 
-Each demo has standalone Bicep, local Python code, dependencies, tests, and manual
+Each demo has standalone Bicep, local C# code, dependencies, tests, and manual
 deployment/cleanup instructions. Model names, versions, SKUs and capacities are
 lab-specific: consult the lab's template and README rather than assuming one
 shared model default. Model Router and Microsoft Decision use specialized
@@ -335,7 +339,7 @@ release governance. Skills are reusable instructions, not executable tools:
 the execution and persistence capabilities come from the respective Foundry tools.
 Lab 31 uses the low-level native Memory Store API with explicit injection of
 search results into fresh prompt-agent conversations, not an attached auto-writing
-memory tool. The Python orchestration/providers still run locally; these labs do not silently
+memory tool. The .NET orchestration/providers still run locally; these labs do not silently
 claim hosted-container deployment. Read lab 31's scope/identity requirements and
 lab 32's remote-browser/controlled-site setup before selecting them. Browser
 submission requires explicit approval and is not enabled by the all-demo runner.
@@ -372,15 +376,16 @@ Search and monitoring resources can have ongoing charges while provisioned.
 ## Test the runner without Azure
 
 ```bash
-python3 -m unittest discover -s . -p 'test_deploy.py' -v
+dotnet run --file test_deploy.cs
 ```
 
 These shared tests check discovery, configuration and deployment contracts;
-they do not call live Azure services. Each lab also has a `test_demo.py` suite.
+they do not call live Azure services. Each lab also has a `test_demo.cs` suite.
 Run that suite from its lab folder after following its dependency setup.
-The latest recorded shared run is 37/38 passing, with one pre-existing
-lab-13 infrastructure tag-layout assertion failure; the new labs have
-178/178 passing local tests. See [results](./tests.md) for dates and limitations.
+The latest recorded shared run of the earlier implementation is 37/38 passing,
+with one pre-existing lab-13 infrastructure tag-layout assertion failure; the
+new labs have 178/178 passing local tests. See [results](./tests.md) for dates
+and limitations.
 
 ## Presenter reference material
 
@@ -392,6 +397,8 @@ Reference notes explain concepts; they are not additional implemented labs or
 evidence of live feature availability.
 
 ## Remove all lab resource groups
+
+For an azd environment, run `azd down --purge` from its lab folder.
 
 Use [removeAll.sh](./removeAll.sh) with Bash, Azure CLI, and `jq`. Preview first:
 
