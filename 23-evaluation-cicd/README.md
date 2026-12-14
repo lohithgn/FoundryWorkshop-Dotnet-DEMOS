@@ -12,30 +12,46 @@ rejects fenced or malformed responses rather than silently normalizing them.
 
 ## Deploy / run
 
-Python 3.10+, Azure CLI with Bicep, `az login`, quota for `gpt-4.1-mini` in the deployment region,
+.NET 10 SDK, Azure CLI with Bicep, `az login`, quota for `gpt-4.1-mini` in the deployment region,
 resource/role assignment privileges, and Foundry cloud evaluation availability
 are required. Commands run from this directory:
 
 The template creates the model deployment before the project to avoid concurrent
 account writes failing with ARM `RequestConflict`.
 
+Deploy with azd (sign in as the same user for both logins):
+
+```bash
+cd "$(git rev-parse --show-toplevel)/23-evaluation-cicd"
+az login
+azd auth login
+azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a
+eval "$(azd env get-values)"
+set +a
+RG="$AZURE_RESOURCE_GROUP"
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --prompt regression
+```
+
 ```bash
 az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RG=lab23-evaluation
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n lab23 -f infra/main.bicep \
+az group create -n "$RG" -l eastus2
+az deployment group create -g "$RG" -n lab23 -f infra/resources.bicep \
   -p principalId="$(az ad signed-in-user show --query id -o tsv)"
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.projectEndpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.deployment.value -o tsv)"
-.venv/bin/python demo.py
-.venv/bin/python demo.py --prompt regression
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --prompt regression
 ```
 
-For runner-created infrastructure, set `RG` to its actual recorded resource
+The azd block sets `RG` to the azd resource group. For runner-created infrastructure, set `RG` to its actual recorded resource
 group (normally `rg-foundry-evaluation-cicd-demo`) instead. Keep that value for
 OIDC provisioning and cleanup below. The standalone commands above create
 `lab23-evaluation`; the historical GitHub setup used the runner's group.
@@ -77,7 +93,7 @@ default coherence grading threshold; the release threshold gates its pass rate.
 The workflow is installed at
 [.github/workflows/foundry-evaluation.yml](../.github/workflows/foundry-evaluation.yml).
 The lab's [workflow.yml](./workflow.yml) remains an identical portable example;
-an offline test rejects drift between the two.
+the root runner's offline test rejects drift between the two.
 
 The repository environment `foundry-evaluation` was configured on 2026-10-26:
 
@@ -113,7 +129,7 @@ for the actual `sub_claim_prefix`, and append the exact environment context.
 Custom subject templates may differ; the credential must match the actual
 issued token's subject, issuer, and audience.
 
-Azure Login uses `id-token: write` OIDC; DefaultAzureCredential then uses the
+Azure Login uses `id-token: write` OIDC; the demo then uses the
 short-lived Azure CLI session. No Azure client secret or stored credential is
 created. Identity provisioning is separate from model/project provisioning:
 
@@ -188,7 +204,8 @@ override the failed step. Environment approval is essential for same-repo PRs to
 ## Offline validation / limitations / costs
 
 ```bash
-.venv/bin/python -m unittest -v
+dotnet build demo.cs
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
 ```
 
@@ -197,13 +214,12 @@ per-item regression behavior, threshold gating and failed-report/nonzero contrac
 They are not live evaluation tests. Root runner needs only standard
 `endpoint`/`deployment`/`projectEndpoint` mappings.
 
-The SDK is pinned to the new Foundry `azure-ai-projects==2.7.0` evaluation API;
+The demo uses the Foundry evaluation REST API;
 cloud evaluation availability is regional and preview behavior may change. Public
 Azure endpoints and public networking only. GPT-4.1-mini `2025-04-14` uses
 GlobalStandard capacity 10 in East US 2 by default; processing may leave that region.
-Project operations use `DefaultAzureCredential`; locally, ensure it selects the
-principal granted Foundry User rather than an unrelated configured
-environment/workload identity. A three-item dataset is illustrative,
+Project operations use Azure CLI credentials; locally, ensure the signed-in
+principal has Foundry User. A three-item dataset is illustrative,
 not a comprehensive release certification. No retry masks judge/infra errors.
 Each run incurs model generation and cloud judge token/evaluation costs; no hosted
 container or private endpoint is provisioned. GitHub Actions minutes/artifact
@@ -216,6 +232,7 @@ Delete cloud evaluation/run and stored response artifacts in the Foundry project
 if retaining the project; IDs are in the report. For the disposable lab:
 
 ```bash
+azd down --purge
 az group delete -n "$RG" --yes --no-wait
 ```
 

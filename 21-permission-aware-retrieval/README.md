@@ -8,7 +8,7 @@ document ACL feature, and not proof that two invented names authenticate.
 
 ## Tenant prerequisites (complete before the live runner)
 
-- Python 3.10+, Azure CLI/Bicep, an Azure subscription and two different test **users
+- .NET 10 SDK, Azure CLI/Bicep, an Azure subscription and two different test **users
   in the same tenant**. Use synthetic documents and dedicated accounts where possible.
 - The presenter/backend deployer needs resource creation and role-assignment rights
   (e.g. Contributor plus User Access Administrator). Register
@@ -29,7 +29,7 @@ document ACL feature, and not proof that two invented names authenticate.
   direct Search access in an application relying on this filter.
 
 From this directory, establish separate sessions (these setup logins are interactive;
-`demo.py` itself is not):
+`demo.cs` itself is not):
 
 ```sh
 export AZURE_TENANT_ID=YOUR_TENANT_UUID
@@ -38,7 +38,7 @@ az account set --subscription YOUR_SUBSCRIPTION_ID
 export SECOND_AZURE_CONFIG_DIR="$PWD/.identity-b"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions
-python3 demo.py --preflight
+dotnet run --file demo.cs -- --preflight
 ```
 
 Sign in as the **second** user in the second command; logging in twice as the same user
@@ -52,7 +52,7 @@ trust unsigned token decoding, environment-supplied user IDs or group names.
 ### Unblock the missing second-user session
 
 On 2026-10-26, the presenter's actual Graph profile and transitive membership
-requests succeeded, and all ten offline tests passed. The second session directory
+requests succeeded, and offline tests passed. The second session directory
 was absent and `SECOND_AZURE_CONFIG_DIR` was unset. This is an authentication setup
 blocker, not a demonstrated retrieval-code failure; live two-user isolation remains
 unverified.
@@ -87,7 +87,7 @@ export AZURE_TENANT_ID="$(az account show --query tenantId -o tsv)"
 export SECOND_AZURE_CONFIG_DIR="$PWD/.identity-b"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions --use-device-code
-python3 demo.py --preflight
+dotnet run --file demo.cs -- --preflight
 ```
 
 Complete the device login yourself as the **second user**, using a private browser
@@ -173,7 +173,7 @@ sessions are process-scoped and disconnected on exit; Azure CLI logins are uncha
 
 Give the temporary password to the intended test user through an approved secure
 channel. That user must change it and complete any required MFA registration,
-then perform the separate Azure CLI login shown above and pass `demo.py --preflight`.
+then perform the separate Azure CLI login shown above and pass `dotnet run --file demo.cs -- --preflight`.
 These helpers are **not** a live two-user retrieval test. No live provisioning or
 PIM activation is performed by the offline tests. When done, deactivate the PIM role
 through the portal (or let its approved duration expire), and have an authorized
@@ -181,30 +181,43 @@ administrator remove only the dedicated account you created.
 
 ## Standalone deploy/run
 
+Deploy with azd (sign in as the presenter for both logins):
+
+```sh
+cd "$(git rev-parse --show-toplevel)/21-permission-aware-retrieval"
+az login --tenant "$AZURE_TENANT_ID"
+azd auth login
+azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a
+eval "$(azd env get-values)"
+set +a
+dotnet run --file demo.cs
+```
+
 ```sh
 export RG=rg-lab21
 export LOCATION=eastus2
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 mkdir -p .azure
 az deployment group create --resource-group "$RG" --name lab21 \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/outputs.json
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-export AZURE_OPENAI_ENDPOINT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["endpoint"]["value"])')
-export AZURE_OPENAI_DEPLOYMENT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["deployment"]["value"])')
-export AZURE_SEARCH_ENDPOINT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["searchEndpoint"]["value"])')
-python demo.py
+export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.endpoint.value -o tsv)"
+export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.deployment.value -o tsv)"
+export AZURE_SEARCH_ENDPOINT="$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.searchEndpoint.value -o tsv)"
+dotnet run --file demo.cs
 ```
 
-Run `python3 demo.py --preflight` **before deployment**. This uses only the standard
-library and Azure CLI, authenticates both real users and checks the optional group,
+Run `dotnet run --file demo.cs -- --preflight` **before deployment**. This uses .NET
+and Azure CLI, authenticates both real users and checks the optional group,
 without provisioning anything or calling Search/model inference.
 Missing two-user setup produces an explicit preflight error, never a fake access proof.
-These outputs match root `deploy.py`; it must inherit `AZURE_TENANT_ID` and
+These outputs match root `deploy.cs`; it must inherit `AZURE_TENANT_ID` and
 `SECOND_AZURE_CONFIG_DIR` and invoke this preflight before provisioning this lab.
 No project endpoint is needed.
 `endpoint` is the inference service root; the app appends `/openai/v1/`.
@@ -219,7 +232,7 @@ namespaced by tenant. For a group ACL demonstration, optionally set:
 
 ```sh
 export RESTRICTED_GROUP_ID=YOUR_EXISTING_ENTRA_GROUP_UUID
-python demo.py
+dotnet run --file demo.cs
 unset RESTRICTED_GROUP_ID
 ```
 
@@ -267,12 +280,13 @@ credential and the caller's effective document access are deliberately separate.
 ## Offline tests and Bicep validation
 
 ```sh
-python3 -m unittest -v test_demo.py
+dotnet build demo.cs
+dotnet run --file test_demo.cs
 mkdir -p .azure
 az bicep build --file infra/main.bicep --stdout > .azure/template.json
 ```
 
-Offline tests need no installed SDKs or credentials. They use explicitly synthetic
+Offline tests need no credentials. They use explicitly synthetic
 UUID fixtures to test filter construction, prompt independence, Graph authentication
 failures/pagination, group validation, public/restricted ACLs and output quote/citation
 rejection. **Offline fixtures are not live authentication or access-control proof.**
@@ -294,7 +308,8 @@ Check current regional Search/model prices in the Azure pricing calculator.
 Search and Foundry use the same region by default; `searchLocation` defaults
 to `location`. When Basic Search capacity is unavailable in the model region,
 pass an available region, for example `searchLocation=westus2` for standalone
-deployment or `--search-location westus2` for the root runner, after checking
+deployment, `azd env set AZURE_SEARCH_LOCATION westus2` for azd, or
+`--search-location westus2` for the root runner, after checking
 that it is suitable for your data residency requirements. Public endpoints and
 GlobalStandard inference (which may
 process outside the account region) are workshop defaults, not a residency design.
@@ -302,9 +317,10 @@ The app removes its unique index, but interrupted runs may leave one. Index dele
 does not stop Search service costs: delete this lab's dedicated resource group.
 
 ```sh
+azd down --purge
 az group delete --name "$RG" --yes --no-wait
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az logout
-rm -rf .identity-b .azure .venv __pycache__
+rm -rf .identity-b .azure
 unset SECOND_AZURE_CONFIG_DIR RESTRICTED_GROUP_ID
 ```
 
@@ -318,4 +334,4 @@ Do not delete a shared group or remove other users' memberships.
 - [Graph: PIM eligibility instances](https://learn.microsoft.com/graph/api/rbacapplication-list-roleeligibilityscheduleinstances?view=graph-rest-1.0)
 - [Search security trimming and trusted application filters](https://learn.microsoft.com/azure/search/search-security-trimming-for-azure-search)
 - [Graph: signed-in user's transitive memberships and permissions](https://learn.microsoft.com/graph/api/user-list-transitivememberof?view=graph-rest-1.0)
-- [Azure OpenAI v1 Python and Entra authentication](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/switching-endpoints)
+- [Azure OpenAI v1 .NET and Entra authentication](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/switching-endpoints)
