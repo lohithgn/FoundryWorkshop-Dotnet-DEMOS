@@ -1,42 +1,54 @@
-# Microsoft Agent Framework - Four tiny orchestration samples
+# .NET - Four tiny orchestration samples
 
 Four independent examples share one Foundry model deployment. Each pattern is
-implemented in its own small Python file; `demo.py` selects and runs them.
-Agent Framework orchestrates **locally**; Foundry performs model inference.
+implemented in shared C# code; `demo.cs` selects and runs them.
+The workflows orchestrate **locally**; Foundry performs model inference.
 
 | Pattern | Sample | Super-simple scenario |
 | --- | --- | --- |
-| Sequential | [sequential.py](./sequential.py) | Writer drafts an invitation, editor shortens it |
-| Concurrent | [concurrent_sample.py](./concurrent_sample.py) | Independently suggest a title and a snack |
-| Group Chat | [group_chat.py](./group_chat.py) | Planner and reviewer refine a two-item agenda |
-| Magentic | [magentic.py](./magentic.py) | Manager asks title/checklist specialists for a tiny workshop card |
+| Sequential | [sequential.cs](./sequential.cs) | Writer drafts an invitation, editor shortens it |
+| Concurrent | [concurrent_sample.cs](./concurrent_sample.cs) | Independently suggest a title and a snack |
+| Group Chat | [group_chat.cs](./group_chat.cs) | Planner and reviewer refine a two-item agenda |
+| Magentic | [magentic.cs](./magentic.cs) | Manager asks title/checklist specialists for a tiny workshop card |
 
-`concurrent_sample.py` avoids shadowing Python's standard-library `concurrent`
-package. "Magentic" is the framework's manager-driven pattern, not a typo for
+"Magentic" is the manager-driven pattern, not a typo for
 "magnetic." No web research, tools, hosted agent deployment, database, or UI.
 
 ## Deploy
 
-Requires Python 3.10+, Azure CLI with Bicep, an interactive Azure user with resource
+Requires the .NET 10 SDK, Azure CLI with Bicep, `jq`, an interactive Azure user with resource
 creation and role-assignment permissions, and Foundry project/model availability.
 Bicep creates one keyless account, project, `gpt-4.1-mini` (`2025-04-14`, Global
 Standard) deployment, and presenter Foundry User RBAC. Endpoints are public.
 
+Deploy with azd from the repository root:
+
+```bash
+cd 13-agent-orchestrations
+az login
+azd auth login
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
 ### Recommended: saved lab lifecycle
 
-Run from this folder in Bash/Zsh. Give each student a different `STUDENT_ID`
+Or run from this folder in Bash/Zsh. Give each student a different `STUDENT_ID`
 when sharing a subscription:
 
 ```bash
 az login
 az account set --subscription "<subscription-id>"
 STUDENT_ID="student01"
-python3 deploy_lab.py --prefix "rg-foundry-${STUDENT_ID}" --location eastus2
-export FOUNDRY_PROJECT_ENDPOINT="$(python3 -c 'import json; print(json.load(open(".azure/lab-deployment.json"))["outputs"]["projectEndpoint"]["value"])')"
-export AZURE_OPENAI_DEPLOYMENT="$(python3 -c 'import json; print(json.load(open(".azure/lab-deployment.json"))["outputs"]["deployment"]["value"])')"
+dotnet run --file deploy_lab.cs -- --prefix "rg-foundry-${STUDENT_ID}" --location eastus2
+export FOUNDRY_PROJECT_ENDPOINT="$(jq -r '.outputs.projectEndpoint.value' .azure/lab-deployment.json)"
+export AZURE_OPENAI_DEPLOYMENT="$(jq -r '.outputs.deployment.value' .azure/lab-deployment.json)"
 ```
 
-The script installs dependencies, runs offline tests, deploys, then runs all four
+The script runs offline tests, deploys, then runs all four
 live samples (billable). It generates a random account name **once**, saves it
 in `.azure/lab-deployment.json` **before** testing/deploying, and passes that name
 to Bicep. Repeat the same command after a failure or to update the deployment:
@@ -52,8 +64,8 @@ For a **clean rebuild**, delete the tracked group first, then explicitly rotate
 the account name:
 
 ```bash
-python3 cleanup.py
-python3 deploy_lab.py --prefix "rg-foundry-${STUDENT_ID}" --location eastus2 --start-fresh
+dotnet run --file cleanup.cs
+dotnet run --file deploy_lab.cs -- --prefix "rg-foundry-${STUDENT_ID}" --location eastus2 --start-fresh
 ```
 
 `--start-fresh` refuses while the group exists. Normal deployment refuses a
@@ -62,7 +74,7 @@ purge permissions are needed. Re-export endpoints after rebuilding.
 
 Deleting a Foundry account leaves a soft-deleted name reserved for 48 hours.
 The new lifecycle avoids that name; it does not bypass subscription model quota
-or service availability. If deletion was performed outside `cleanup.py`, verify
+or service availability. If deletion was performed outside `cleanup.cs`, verify
 the group is gone and use `--start-fresh`. A legacy script state without
 `accountName` also requires cleanup followed by `--start-fresh`; it is never
 silently migrated into an extra live account.
@@ -81,14 +93,14 @@ Azure resources. Use the same student ID, subscription, and location on retries:
 
 ```bash
 STUDENT_ID="student01"
-python3 deploy_lab.py --prefix "rg-foundry-${STUDENT_ID}" --location eastus2 --prepare-only
+dotnet run --file deploy_lab.cs -- --prefix "rg-foundry-${STUDENT_ID}" --location eastus2 --prepare-only
 az provider register --namespace Microsoft.CognitiveServices --wait
 RESOURCE_GROUP="rg-foundry-${STUDENT_ID}-agent-orchestrations-demo"
-ACCOUNT_NAME="$(python3 -c 'import json; print(json.load(open(".azure/lab-deployment.json"))["accountName"])')"
+ACCOUNT_NAME="$(jq -r '.accountName' .azure/lab-deployment.json)"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags managedBy=foundry-lab-script lab=13-agent-orchestrations SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags managedBy=foundry-lab-script lab=13-agent-orchestrations
 az deployment group create -g "$RESOURCE_GROUP" -n demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 accountName="$ACCOUNT_NAME"
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" -n demo \
   --query properties.outputs.projectEndpoint.value -o tsv)"
@@ -96,13 +108,13 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" 
   --query properties.outputs.deployment.value -o tsv)"
 ```
 
-For a manual clean rebuild, run `python3 cleanup.py`, then prepare with both
+For a manual clean rebuild, run `dotnet run --file cleanup.cs`, then prepare with both
 `--start-fresh --prepare-only` and repeat the manual commands. Manual deployment
-outputs are read from Azure, not written to the local state; `cleanup.py` still
+outputs are read from Azure, not written to the local state; `cleanup.cs` still
 tracks and deletes the prepared group.
 
 This lifecycle experiment is limited to Lab 13's script and the prepared manual
-commands above. The repository-wide `deploy.py` and direct Bicep deployments
+commands above. The repository-wide `deploy.cs` and direct Bicep deployments
 without `accountName` retain their existing deterministic naming behavior.
 Other labs are unchanged. Resources created using the old manual instructions
 are not adopted: inspect and delete their old group separately if necessary.
@@ -110,15 +122,12 @@ are not adopted: inspect and delete their old group separately if necessary.
 ## Run one sample at a time
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py --pattern sequential
-python demo.py --pattern concurrent
-python demo.py --pattern group-chat
-python demo.py --pattern magentic
+dotnet run --file demo.cs -- --pattern sequential
+dotnet run --file demo.cs -- --pattern concurrent
+dotnet run --file demo.cs -- --pattern group-chat
+dotnet run --file demo.cs -- --pattern magentic
 # Or run all four, also the default used by the root runner:
-python demo.py --pattern all
+dotnet run --file demo.cs -- --pattern all
 ```
 
 ### Talk track
@@ -146,14 +155,17 @@ All four can take longer than one short presentation slot; pick one at a time.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-python -m unittest discover -s . -p 'test_*.py' -v
-python3 cleanup.py
+dotnet run --file test_demo.cs
+dotnet run --file test_deploy_lab.cs
+dotnet run --file cleanup.cs
+# Or, for azd:
+azd down --purge
 ```
 
-Tests execute the **real four framework graphs** with an offline chat client.
+Tests execute the **four workflows** with an offline chat client.
 They verify the sequential handoff, actual overlapping concurrent calls, bounded
 group conversation, and manager coordination of both specialists. They do not
-call Foundry or substitute local orchestration for the real builders.
+call Foundry.
 Lifecycle tests use mocked Azure commands and temporary state to verify saved
 names, retries, failure recovery, cleanup, explicit rotation, and ownership
 checks; they create no Azure resources.
@@ -163,9 +175,9 @@ and progress-check calls. For 403, allow presenter RBAC to propagate; for 404,
 use **projectEndpoint** and the correct deployment name. A 429 may require
 increasing quota or presenting fewer patterns, not retrying continuously.
 
-- [Sequential](https://learn.microsoft.com/agent-framework/workflows/orchestrations/sequential?pivots=programming-language-python)
-- [Concurrent](https://learn.microsoft.com/agent-framework/workflows/orchestrations/concurrent?pivots=programming-language-python)
-- [Group Chat](https://learn.microsoft.com/agent-framework/workflows/orchestrations/group-chat?pivots=programming-language-python)
-- [Magentic](https://learn.microsoft.com/agent-framework/workflows/orchestrations/magentic?pivots=programming-language-python)
+- [Sequential](https://learn.microsoft.com/agent-framework/workflows/orchestrations/sequential?pivots=programming-language-csharp)
+- [Concurrent](https://learn.microsoft.com/agent-framework/workflows/orchestrations/concurrent?pivots=programming-language-csharp)
+- [Group Chat](https://learn.microsoft.com/agent-framework/workflows/orchestrations/group-chat?pivots=programming-language-csharp)
+- [Magentic](https://learn.microsoft.com/agent-framework/workflows/orchestrations/magentic?pivots=programming-language-csharp)
 - [Foundry soft delete, recovery, and purge](https://learn.microsoft.com/azure/ai-services/recover-purge-resources)
 - [Feature F013](../BACKLOG.md#f013---microsoft-agent-framework-four-orchestration-patterns)

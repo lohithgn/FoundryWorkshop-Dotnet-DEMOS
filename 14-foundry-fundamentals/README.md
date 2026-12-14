@@ -6,7 +6,7 @@ Default execution is noninteractive and makes real cloud calls.
 
 ## Prerequisites and availability
 
-Python 3.10+, Azure CLI with Bicep, `az login`, an Azure subscription, and model
+The .NET 10 SDK, Azure CLI with Bicep, `jq`, `az login`, an Azure subscription, and model
 quota are required. The deploying identity needs resource creation and role
 assignment rights (for example Contributor plus User Access Administrator).
 Creating the restricted inference identity also requires permission to register
@@ -26,7 +26,7 @@ az cognitiveservices usage list --location eastus2 -o table
 
 ## Deploy, run, test
 
-Run from this directory. Use a **dedicated** resource group and a fresh service
+From the repository root, use a **dedicated** resource group and a fresh service
 principal without inherited inference rights. The certificate below lasts one
 day, has no password, and must remain private; `umask` restricts its local files.
 It authenticates to Microsoft Entra ID, not through an Azure OpenAI API key.
@@ -34,6 +34,7 @@ Do not rerun certificate creation over an existing identity without cleaning up
 that identity first.
 
 ```bash
+cd 14-foundry-fundamentals
 az login
 az account set --subscription YOUR_SUBSCRIPTION_ID
 RG=foundry-lab14
@@ -50,28 +51,45 @@ az ad sp create-for-rbac --name "foundry-lab14-inference-$(date +%Y%m%d%H%M%S)" 
   --cert @.azure/lab14-inference-public.pem \
   --query '{clientId:appId,tenantId:tenant}' -o json > .azure/restricted-identity.json
 # No RBAC roles/scopes are assigned by the service-principal creation command.
-export WORKSHOP_INFERENCE_CLIENT_ID=$(python3 -c 'import json; print(json.load(open(".azure/restricted-identity.json"))["clientId"])')
-export WORKSHOP_INFERENCE_TENANT_ID=$(python3 -c 'import json; print(json.load(open(".azure/restricted-identity.json"))["tenantId"])')
+export WORKSHOP_INFERENCE_CLIENT_ID=$(jq -r '.clientId' .azure/restricted-identity.json)
+export WORKSHOP_INFERENCE_TENANT_ID=$(jq -r '.tenantId' .azure/restricted-identity.json)
 export WORKSHOP_INFERENCE_CERTIFICATE_PATH="$PWD/.azure/lab14-inference.pem"
 PRINCIPAL_ID=$(az ad sp show --id "$WORKSHOP_INFERENCE_CLIENT_ID" --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+```
+
+Deploy with azd:
+
+```bash
+azd auth login
+azd env new <env>
+azd env set AZURE_LOCATION "$LOCATION"
+azd env set AZURE_PRINCIPAL_ID "$PRINCIPAL_ID"
+azd env set AZURE_PRINCIPAL_TYPE ServicePrincipal
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Or deploy manually:
+
+```bash
+az group create --name "$RG" --location "$LOCATION"
 az deployment group create --name lab14 --resource-group "$RG" \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" principalType=ServicePrincipal location="$LOCATION" \
   --query properties.outputs -o json > .azure/deployment-outputs.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.deployment.value -o tsv)
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.projectEndpoint.value -o tsv)
 export WORKSHOP_DENIED_ENDPOINT=$(az deployment group show -g "$RG" -n lab14 --query properties.outputs.deniedEndpoint.value -o tsv)
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
-python -m unittest discover -s . -p 'test_demo.py' -v
+```
+
+```bash
+dotnet run --file demo.cs
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
 ```
 
-Tests are offline: stream aggregation and explicitly labeled SDK error fixtures
+Tests are offline: stream aggregation and explicitly labeled error fixtures
 do not authenticate or call Azure. No test fixture is presented as a live answer.
 Allow several minutes for new RBAC assignments to propagate, then rerun if needed.
 The template serializes the primary model and project writes: concurrent account
@@ -95,7 +113,7 @@ For a successful-response-only run, `--skip-negative-probes` is available.
 
 * `FOUNDRY_PROJECT_ENDPOINT` ends in `/api/projects/workshop-tutor`: it is the
   **project management/agent** endpoint, not a chat completions base URL.
-* `AZURE_OPENAI_ENDPOINT` is the account inference endpoint; the OpenAI client
+* `AZURE_OPENAI_ENDPOINT` is the account inference endpoint; the demo
   appends `/openai/v1/`. This lab does not use the project SDK for inference.
 * The catalog model is `gpt-4.1-mini`; its deployment alias is `tutor-mini`.
   Pass the **alias** to `model=...`. Token counts are service-reported; a stream
@@ -132,7 +150,7 @@ identified the missing chat-completions data action.
 The new service principal has exactly one role assignment, **Cognitive Services
 OpenAI User** on the primary account, and none inherited or on the denied account.
 The denied model deployment exists and is healthy. The presenter's subscription
-Foundry Owner assignment was retained. Nine offline tests passed separately.
+Foundry Owner assignment was retained. Offline tests passed separately.
 Ignored local evidence is under `.azure/`: `live-restricted-identity.log`,
 `live-validation.json`, `versioned-denial-probe.json`, and `restricted-roles.json`.
 The retained development identity's Entra certificate expires at
@@ -167,6 +185,8 @@ principal or the local credential. After use, also delete that dedicated app
 
 ```bash
 az group delete --name "$RG" --yes --no-wait
+# Or, for azd:
+azd down --purge
 az ad app delete --id "$WORKSHOP_INFERENCE_CLIENT_ID"
 rm .azure/lab14-inference.pem .azure/lab14-inference-public.pem .azure/restricted-identity.json
 unset WORKSHOP_INFERENCE_CLIENT_ID WORKSHOP_INFERENCE_TENANT_ID WORKSHOP_INFERENCE_CERTIFICATE_PATH
