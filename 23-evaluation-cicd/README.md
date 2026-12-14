@@ -19,14 +19,19 @@ are required. Commands run from this directory:
 The template creates the model deployment before the project to avoid concurrent
 account writes failing with ARM `RequestConflict`.
 
-Deploy with azd:
+Deploy with azd (sign in as the same user for both logins):
 
 ```bash
+cd "$(git rev-parse --show-toplevel)/23-evaluation-cicd"
+az login
+azd auth login
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a
 eval "$(azd env get-values)"
+set +a
 dotnet run --file demo.cs
 dotnet run --file demo.cs -- --prompt regression
 ```

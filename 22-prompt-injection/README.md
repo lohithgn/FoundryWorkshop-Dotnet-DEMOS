@@ -13,14 +13,19 @@ Requires .NET 10 SDK, Azure CLI/Bicep, resource/role-assignment permissions,
 `gpt-4.1-mini` quota, structured outputs support, and Content Safety Prompt Shields
 availability in your selected region. Uses Entra ID, public endpoints, no keys.
 
-Deploy with azd:
+Deploy with azd (sign in as the same user for both logins):
 
 ```bash
+cd "$(git rev-parse --show-toplevel)/22-prompt-injection"
+az login
+azd auth login
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a
 eval "$(azd env get-values)"
+set +a
 dotnet run --file demo.cs
 ```
 

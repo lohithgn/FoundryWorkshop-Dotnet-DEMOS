@@ -10,14 +10,19 @@ Requires .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
 creation/role-assignment rights, and `gpt-4.1-mini` quota in a supported region.
 From this directory:
 
-Deploy with azd:
+Deploy with azd (sign in as the same user for both logins):
 
 ```bash
+cd "$(git rev-parse --show-toplevel)/20-human-approval"
+az login
+azd auth login
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a
 eval "$(azd env get-values)"
+set +a
 dotnet run --file demo.cs
 ```
 

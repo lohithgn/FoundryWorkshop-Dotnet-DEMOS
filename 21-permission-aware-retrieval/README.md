@@ -181,14 +181,19 @@ administrator remove only the dedicated account you created.
 
 ## Standalone deploy/run
 
-Deploy with azd:
+Deploy with azd (sign in as the presenter for both logins):
 
 ```sh
+cd "$(git rev-parse --show-toplevel)/21-permission-aware-retrieval"
+az login --tenant "$AZURE_TENANT_ID"
+azd auth login
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a
 eval "$(azd env get-values)"
+set +a
 dotnet run --file demo.cs
 ```
 

@@ -46,14 +46,19 @@ Applications preview availability in the selected region. The caller needs:
 
 Use a disposable resource group; run from this directory:
 
-Deploy with azd:
+Deploy with azd (sign in as the same user for both logins):
 
 ```bash
+cd "$(git rev-parse --show-toplevel)/24-agent-lifecycle"
+az login
+azd auth login
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a
 eval "$(azd env get-values)"
+set +a
 dotnet run --file demo.cs
 ```
 
