@@ -8,47 +8,18 @@ A 3-minute terminal demo: a **writer** drafts a workshop invitation, then an
 Microsoft Agent Framework runs the sequential workflow locally; Microsoft Foundry
 runs the model inference. This is not a portal-authored or hosted workflow.
 
+## Infrastructure and prerequisites
+
+The standalone Bicep template creates a Foundry account, project, `gpt-4.1-mini`
+Global Standard deployment (`2025-04-14`), and Foundry User role for the presenter.
+API keys are disabled; authentication uses the same interactive `az login` user.
+
+Requires Python 3.10+, Azure CLI with Bicep, model access/quota in **East US 2**,
+and permissions to create resources and assign roles. Contributor alone is not
+enough to assign roles. Public endpoints and Global Standard processing make
+this a workshop setup, not a production networking or data-residency design.
+
 ## Deploy
-
-### azd (primary)
-
-From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
-
-```bash
-az login
-azd auth login
-azd env new demo
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-In PowerShell, set the principal with
-`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
-Load demo variables with
-`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
-
-The preprovision hook runs the lab's offline tests. `infra/main.bicep` is a
-subscription-scope wrapper around the unchanged `infra/resources.bicep`.
-Overrides are `AZURE_PROJECT_NAME` (default `workflow-demo`),
-`AZURE_DEPLOYMENT_NAME` and `AZURE_MODEL_NAME` (both `gpt-4.1-mini`), and
-`AZURE_MODEL_VERSION` (`2025-04-14`). Account name and capacity retain their
-resource template defaults. Use a user principal with resource creation and role
-assignment permissions, register `Microsoft.CognitiveServices`, and ensure model
-quota is available in the chosen region.
-
-`azd up` provisions only unless `azd env set RUN_LIVE_DEMO true` opts into one
-live demo run. There are no automatic DNS/RBAC retries; rerun after propagation.
-Use a different environment if the classic flow already owns
-`rg-foundry-workflow-agent-demo`; do not mix lifecycle tools on one group.
-The azd resource group is `rg-foundry-workflow-agent-<env>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 2`.
-
-### Manual az (fallback)
 
 Run from this folder in Bash/Zsh:
 
@@ -58,9 +29,9 @@ az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RESOURCE_GROUP="rg-foundry-workflow-agent-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" \
-  --name workflow-agent-demo --template-file infra/resources.bicep \
+  --name workflow-agent-demo --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show \
@@ -75,24 +46,14 @@ If Graph access is restricted, use your administrator-provided user object ID.
 Model name, version, deployment name, and capacity are Bicep parameters if the
 default model is unavailable in your subscription. Match the name and version.
 
-## Infrastructure and prerequisites
-
-The standalone Bicep template creates a Foundry account, project, `gpt-4.1-mini`
-Global Standard deployment (`2025-04-14`), and Foundry User role for the presenter.
-API keys are disabled; authentication uses the same interactive `az login` user.
-
-Requires the .NET 10 SDK, Azure CLI with Bicep, model access/quota in **East US 2**,
-and permissions to create resources and assign roles. Contributor alone is not
-enough to assign roles. Public endpoints and Global Standard processing make
-this a workshop setup, not a production networking or data-residency design.
-
 ## Run
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs
-dotnet run --file demo.cs -- --prompt "Invite developers to a 30-minute beginner Python workshop."
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py
+python demo.py --prompt "Invite developers to a 30-minute beginner Python workshop."
 ```
 
 Alternatively, use `--project-endpoint` and `--deployment`. To deploy and run
@@ -100,7 +61,7 @@ Alternatively, use `--project-endpoint` and `--deployment`. To deploy and run
 
 ### Presenter talk track
 
-1. Show the .NET `WorkflowBuilder` and its writer-to-editor edge.
+1. Show `SequentialBuilder(participants=[writer, editor])` in the Python script.
 2. Run it and compare **Writer draft** with **Editor final**.
 3. Explain that ordering and handoff are deterministic, while the wording is not.
    Both agents use the same deployed model; no second model is needed.
@@ -108,20 +69,15 @@ Alternatively, use `--project-endpoint` and `--deployment`. To deploy and run
 There are two model requests per run, with usage charges. Nothing is booked,
 sent, or published. The workflow and agents exist only in the local process.
 
-## Local validation
+## Validate and troubleshoot
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
-dotnet run --file test_demo.cs
+python -m unittest discover -s . -p 'test_*.py' -v
 ```
 
 Tests are offline; Azure deployment and inference require a separate live run.
-
-## Troubleshooting
-
 For 403, check the signed-in identity and allow several minutes for RBAC
 propagation. For 404, use **projectEndpoint**, not the account's OpenAI endpoint,
 and check the deployment name. For deployment/quota errors or 429, check regional
@@ -130,13 +86,12 @@ errors fail explicitly rather than producing a substitute answer.
 
 ## Cleanup
 
-Use `azd down --purge` for the azd environment, or delete only the dedicated
-manual resource group:
+Delete only the dedicated resource group:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
 
-- [Agent Framework sequential workflows](https://learn.microsoft.com/agent-framework/workflows/orchestrations/sequential?pivots=programming-language-csharp)
+- [Agent Framework sequential workflows](https://learn.microsoft.com/agent-framework/workflows/orchestrations/sequential?pivots=programming-language-python)
 - [Foundry workflow migration guidance](https://learn.microsoft.com/azure/foundry/agents/how-to/workflow)
 - [Feature F002](../BACKLOG.md#f002---microsoft-foundry-workflow-agent)

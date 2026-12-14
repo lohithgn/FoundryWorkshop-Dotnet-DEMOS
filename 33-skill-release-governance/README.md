@@ -1,29 +1,5 @@
 # 33 - Release a skill independently from its consumers
 
-## .NET 10 file-based app
-
-The runnable C# entry points are `demo.cs` and `test_demo.cs`; no project or
-solution file is required. From this folder:
-
-```bash
-dotnet restore demo.cs
-dotnet build demo.cs
-dotnet restore test_demo.cs
-dotnet build test_demo.cs
-dotnet run --file test_demo.cs
-dotnet run --file demo.cs -- --help
-dotnet run --file demo.cs -- --regression
-```
-
-The live command requires .NET 10, Azure CLI, `az login`, the documented project
-endpoint and deployment, and preview Skills API access. Live Azure behavior has
-not been validated for the .NET app.
-
-The offline harness exercises the production release flow through an in-memory
-HTTP handler: both gates before promotion, pinned-version isolation, rollback
-before cleanup, candidate regressions, post-promotion failures, full response
-text, CRLF skills and malformed arguments. These are not live service passes.
-
 Store two immutable pricing-skill versions in the preview Foundry Skills API.
 Evaluate the candidate on two fixed synthetic pricing facts **before** promoting
 its default. Compare a default-resolving consumer with a v1-pinned consumer,
@@ -41,7 +17,7 @@ answer is a failed demonstration, never replaced with a fixture.
 
 ## Scope and prerequisites
 
-- .NET 10 SDK, Azure CLI/Bicep, interactive `az login`.
+- Python 3.10+, Azure CLI/Bicep, interactive `az login`.
 - Azure resource creation/role-assignment rights, GPT-4.1-mini `2025-04-14`
   GlobalStandard quota, and preview Foundry Skills API support.
 - Bicep grants the presenter Foundry User at account scope. Keys are disabled.
@@ -60,47 +36,32 @@ Foundry cloud evaluation or a CI pipeline. Lab 23 covers cloud evaluation/CI.
 This tiny dataset is not production quality assurance. Prices are fictional;
 public endpoints and GlobalStandard processing are workshop defaults.
 
-## Deploy
+## Deploy and present
 
-### azd (primary)
-
-From this folder, with the Azure Developer CLI, .NET 10 SDK and Azure CLI installed:
+From the repository root:
 
 ```bash
-azd auth login
 az login
-azd env new <environment-name>
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-set -a; eval "$(azd env get-values)"; set +a
+python3 deploy.py --subscription "<subscription-id>" --demo 33
 ```
 
-Select a subscription and location when prompted. The resource group is
-`rg-foundry-skill-release-governance-<environment-name>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 33`.
-
-### Manual az (fallback)
-
-From this folder:
+Standalone, from this folder:
 
 ```bash
 az login
 RESOURCE_GROUP=rg-foundry-skill-release-governance-demo
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RESOURCE_GROUP" --location eastus2
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/resources.bicep --parameters principalId="$PRINCIPAL_ID"
+  --template-file infra/main.bicep --parameters principalId="$PRINCIPAL_ID"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RESOURCE_GROUP" -n demo --query properties.outputs.deployment.value -o tsv)
-```
-
-## Run and present
-
-```bash
-dotnet run --file test_demo.cs
-dotnet run --file demo.cs
-dotnet run --file demo.cs -- --regression
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s . -p 'test_*.py' -v
+python demo.py
+python demo.py --regression
 ```
 
 The last command is intentionally expected to exit nonzero. It creates its own
@@ -108,27 +69,23 @@ unique skill, so it cannot change the default of another lab/user's skill.
 Preview 400/404, authorization 403 and quota 429 errors surface explicitly.
 There is no local fallback if the service cannot store or download versions.
 
-## Local validation
+## Offline validation and cleanup
 
 ```bash
-dotnet run --file test_demo.cs
+python -m unittest discover -s . -p 'test_*.py' -v
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/main.bicep
 ```
 
-Tests mock cloud boundaries and check the production REST requests, promotion
+Tests mock cloud boundaries and check the installed SDK request models, promotion
 ordering, pinned isolation, regression failure, rollback, and cleanup. They do
 not establish live preview availability or model behavior.
-
-## Cleanup
 
 Every temporary agent version is deleted after its request. The default is
 restored and read back in `finally`, including after a gate/inference failure;
 the uniquely owned skill is then deleted. Cleanup errors surface explicitly.
 An interrupted process may require recovery using the printed names. Responses
-remain subject to service retention policies. Infrastructure stays deployed.
-Run `azd down --purge` from this folder for an azd deployment, or delete the
-manual resource group:
+remain subject to service retention policies. Infrastructure stays deployed:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes

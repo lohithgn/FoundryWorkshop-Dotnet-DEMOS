@@ -25,70 +25,6 @@ Storage account (Entra ID; anonymous access and shared keys disabled)
                New Foundry -> Build -> Agents -> playground
 ```
 
-## Deploy
-
-### azd (primary)
-
-From this lab folder, use .NET 10, Azure CLI with Bicep, and Azure Developer CLI:
-
-```bash
-az login
-azd auth login
-azd env new foundry-iq
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_SEARCH_LOCATION westus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-In PowerShell, set the principal with
-`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
-Load demo variables with
-`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
-
-azd uses the standard layout: `infra/main.bicep` is a subscription-scope
-wrapper that creates the resource group and calls the unchanged
-`infra/resources.bicep`. Its postprovision hook writes `.azure/deployment.json`
-in the shape expected by the demo. `azd up` provisions the infrastructure;
-set `azd env set RUN_LIVE_DEMO true` before provisioning to also run the demo
-once automatically. Otherwise, load the azd environment and run `demo.cs`
-yourself as shown below. The `AZURE_SEARCH_LOCATION` override defaults to
-`westus2`; `AZURE_DEPLOYMENT_NAME` defaults to `gpt-4.1-mini`, and
-`AZURE_EMBEDDING_DEPLOYMENT_NAME` defaults to `text-embedding-3-small`.
-Foundry and Storage use East US 2 by default; Search uses West US 2 by default.
-Register `Microsoft.CognitiveServices`, `Microsoft.Search`, and
-`Microsoft.Storage` if they are not already registered. Use a separate
-environment name if the classic flow already owns
-`rg-foundry-FoundryIQwithKB-demo`; don't mix lifecycle tools on one group.
-The resource group is `rg-foundry-FoundryIQwithKB-<env>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 27`.
-
-### Manual az (fallback)
-
-Run from this folder; use a dedicated group:
-
-```bash
-az login
-az account set --subscription "<subscription-id>"
-az provider register --namespace Microsoft.CognitiveServices --wait
-az provider register --namespace Microsoft.Search --wait
-az provider register --namespace Microsoft.Storage --wait
-RG="rg-foundry-FoundryIQwithKB-demo"
-az group create -n "$RG" -l eastus2
-az deployment group create -g "$RG" -n lab27 --template-file infra/resources.bicep \
-  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 searchLocation=westus2
-mkdir -p .azure
-az deployment group show -g "$RG" -n lab27 \
-  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
-```
-
-Change `searchLocation` if needed for Search preview availability, or set
-`AZURE_SEARCH_LOCATION` in the azd environment.
-
 ## Synthetic scenario
 
 [data/support-cases](./data/support-cases) contains four fictional computer cases:
@@ -101,15 +37,14 @@ customer records. No external documents are downloaded or copied.
 
 ## Prerequisites and cost
 
-- .NET 10 SDK 10.0.300 or later, Azure CLI with Bicep, and interactive `az login`.
+- Python 3.10+, Azure CLI with Bicep, and interactive `az login`.
 - Permission to create resources and role assignments, including the
   **Foundry Project Manager** role used to create project connections.
 - Quota for `gpt-4.1-mini` (`2025-04-14`, Global Standard) and
   `text-embedding-3-small` (`1`, Standard) in East US 2.
 - Agentic retrieval/semantic ranker and the **`2026-08-01-preview`** Search API
   in the Search region (West US 2 by default). Project connections use
-  `2025-10-01-preview`; agent lifecycle and Responses use the Foundry project
-  REST API (`v1`) with Entra ID.
+  `2025-10-01-preview`; agent SDK is pinned to `azure-ai-projects==2.7.0`.
 - The **new** Foundry portal at <https://ai.azure.com>, not the classic portal.
   Portal paths and preview availability can change.
 
@@ -122,33 +57,23 @@ Foundry; Search identity reads blobs and calls models; project identity has
 Search Index Data Reader. No API keys, SAS URLs, or connection-string secrets.
 The trusted workshop participants all see the same synthetic corpus.
 
-## Run the .NET 10 implementation
+## Deploy and run
 
-After deploying infrastructure, run the C# file-based app from this folder. It uses `AzureCliCredential` and direct REST
-calls; no `.csproj` or solution is required.
-
-The exact .NET restore, build, safe help, and offline regression commands are:
+From the repository root:
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs --no-build -- --help
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --no-restore
-dotnet run --file test_demo.cs --no-build
+az login
+python3 deploy.py --subscription "<subscription-id>" --demo 27 \
+  --location eastus2 --search-location westus2
 ```
 
-After infrastructure deployment has written `.azure/deployment.json`,
-run the full workflow with `dotnet run --file demo.cs`. The **Blob knowledge-source
-service**, not the C# application, creates indexes, indexers, skillsets, chunks,
-and embeddings. The app uploads and reads back all eight documents, waits for
-successful managed ingestion and visible indexed content, creates the knowledge
+This compiles/lints Bicep, installs dependencies in the lab's virtual environment,
+runs offline tests, deploys a dedicated resource group, then uploads and reads
+back all eight documents. The **Blob knowledge-source service**, not this Python
+script, creates indexes, indexers, skillsets, chunks, and embeddings. The script
+waits for successful ingestion and visible indexed content, creates the knowledge
 base and both project connections, creates/reads back an agent version, displays
-actual retrieval activity/references, and invokes the persistent agent through
-MCP. It preserves the same 15-minute per-source ingestion limit and visible,
-bounded 403 retry behavior.
-
-Prerequisite: .NET 10 SDK. The C# files are the lab implementation.
+actual retrieval activity/references, and invokes the agent through MCP.
 
 The default group is `rg-foundry-FoundryIQwithKB-demo`. State is saved in ignored
 `.azure/deployment.json`; actual ingestion, definitions, agent version, retrieval,
@@ -157,12 +82,24 @@ leaves `complete: false` and exits nonzero. No fallback/local answer is used.
 Newly assigned HTTP 403 access is visibly retried at most ten times; schema and
 other HTTP failures fail immediately. Ingestion has a 15-minute per-source limit.
 
-Run the demo from this folder:
+Standalone deployment (run from this folder; use a dedicated group):
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs
+az account set --subscription "<subscription-id>"
+az provider register --namespace Microsoft.CognitiveServices --wait
+az provider register --namespace Microsoft.Search --wait
+az provider register --namespace Microsoft.Storage --wait
+RG="rg-foundry-FoundryIQwithKB-demo"
+az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create -g "$RG" -n lab27 --template-file infra/main.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
+mkdir -p .azure
+az deployment group show -g "$RG" -n lab27 \
+  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py
 ```
 
 Reruns use the same blobs/sources/base/connections and call `create_version`
@@ -206,16 +143,16 @@ Suggested prompts:
 
 The last question has no answer in this corpus. Expect
 **"I don't know based on this knowledge base"**, not an invented price/specification.
-The C# run checks that an actual successful MCP retrieval occurred and that
+The SDK run checks that an actual successful MCP retrieval occurred and that
 any cited CASE/KB IDs exist in tool evidence; this is not a full factuality evaluator.
 
 From this folder, query the same persistent agent without re-uploading or
 creating another version:
 
 ```bash
-dotnet run --file demo.cs -- --ask-only --question \
+.venv/bin/python demo.py --ask-only --question \
   "Why did the workshop VPN fail on Surface Laptop 7th Edition? Cite the case and runbook."
-dotnet run --file demo.cs -- --ask-only --question \
+.venv/bin/python demo.py --ask-only --question \
   "What is the exact warranty replacement price and next year's Surface Laptop specification?"
 ```
 
@@ -247,7 +184,7 @@ for a separate permission-aware exercise.
    from KB-SURFACE-002.
 2. Change only that window in [KB-SURFACE-002.txt](./data/surface-kb/KB-SURFACE-002.txt)
    to **1 business day** (retain its synthetic label).
-3. Run `dotnet run --file demo.cs -- --refresh-only`. The app uploads/readbacks
+3. Run `.venv/bin/python demo.py --refresh-only`. The script uploads/readbacks
    the text and requests a managed indexer run, waiting for success. It does not
    manually patch a Search index or recreate the agent. The hourly schedule is
    an alternative to this immediate manual run.
@@ -257,24 +194,19 @@ for a separate permission-aware exercise.
    new value and citation. Restore the original text and refresh when finished.
    Avoid reusing previous conversation history as evidence that ingestion changed.
 
-## Validation and troubleshooting
+## Validation, troubleshooting, cleanup
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
-dotnet run --file test_demo.cs
+az bicep lint --file infra/main.bicep
+.venv/bin/python -m unittest discover -s . -p 'test_*.py' -v
 ```
 
-Offline C# tests verify Blob ingestion contracts, source/base and MCP wiring,
-readback/error handling, exact document coverage, polling, HTTP retry behavior,
-agent lifecycle requests, and grounded-response validation. They don't establish
-live Azure access or portal rendering.
+Offline tests verify Blob ingestion contracts, source/base and MCP wiring,
+readback/error handling, exact document coverage, polling, and grounded-response validation. They don't
+establish live Azure access or portal rendering.
 
-### Historical live verification on 2026-10-26 (Python era)
-
-This is historical evidence from the former Python implementation and root runner;
-it does not validate the .NET port, and no .NET live Azure validation is claimed.
+### Live verification on 2026-10-26
 
 Deployed and left running in `rg-foundry-FoundryIQwithKB-demo`, with Foundry
 and Storage in East US 2 and Basic Search in West US 2:
@@ -329,11 +261,8 @@ synthetic scenario, not production-quality or permission-trimming certification.
   the new portal; reload after connection creation. The lab also creates an AAD
   `CognitiveSearch` connection so the Search-backed KB can be discovered.
 
-## Cleanup
-
-Resources and scheduled indexers remain deployed and billable. Use
-`azd down --purge` for the azd environment, or delete only the dedicated manual
-group after the presentation:
+Resources and scheduled indexers remain deployed and billable. Delete only the
+dedicated lab group after the presentation:
 
 ```bash
 az group delete --subscription "<subscription-id>" \

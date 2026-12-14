@@ -1,27 +1,5 @@
 # Lab 34: A Foundry agent uses Document Intelligence
 
-## .NET 10 file-based app
-
-The lab requires the .NET 10 SDK, Node.js 22+ for the offline extraction-tool
-tests, and Azure CLI for live authentication. See [Local validation](#local-validation)
-for offline checks.
-
-After deploying the unchanged infrastructure and signing in with `az login`,
-`dotnet run --file demo.cs` sets up the persistent agent and connection and runs
-the paid quality gate. `dotnet run --file demo.cs -- --ask-only --repetitions 1`
-reuses the existing agent/connection. Configuration, ARM/Foundry token audiences,
-PDF evidence gates and `.azure/quality-report.json` are unchanged from the
-original lab. The C# app calls native Foundry/ARM REST APIs; extraction still runs in the
-unchanged Azure Function using real Document Intelligence, not local simulation.
-No live Azure validation was performed for this migration.
-
-Python-era evidence below is historical and does not validate the .NET port;
-no .NET live Azure validation is claimed.
-
-Node.js tooling and the resource-group infrastructure are unchanged.
-Lab-local Git attributes preserve the original PDF bytes on Windows; line-ending
-conversion would invalidate their cross-reference offsets and reproducibility.
-
 ## What you build
 
 A **persistent prompt agent**, `document-intelligence-agent`, in the new Microsoft
@@ -71,7 +49,7 @@ To reproduce the PDFs deterministically after intentionally editing the manifest
 ```bash
 cd 34-document-intelligence
 node tools/generate-samples.js
-dotnet run --file test_demo.cs
+.venv/bin/python -m unittest -v
 ```
 
 The generator requires no npm packages. Store the regenerated PDFs with the
@@ -84,7 +62,7 @@ tool, usable from the portal **without a local function-call loop**.
 
 ## Prerequisites and costs
 
-- .NET 10 SDK, Node.js 22+ (offline tool tests), Azure CLI and Bicep.
+- Python 3.10+, Node.js 22+ (offline tool tests), Azure CLI and Bicep.
 - `az login` as a user allowed to create resources, assign roles, read Function
   host keys, create project connections and create/invoke Foundry agents.
 - East US 2 Document Intelligence S0 availability and `gpt-4.1-mini`
@@ -108,50 +86,40 @@ is disabled. Host storage also uses managed identity. Rotate the Function key
 and rerun setup to refresh the connection. Public endpoints are protected by
 authentication, not private networking.
 
-## Deploy
+## Deploy and live-test
 
-### azd (primary)
-
-Install the Azure Developer CLI, Azure CLI, and .NET 10 SDK, then from this
-lab directory run:
+From the repository root:
 
 ```bash
 az login
-azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
+python3 deploy.py --demo 34
 ```
 
-The resource group is `rg-foundry-document-intelligence-<environment-name>`.
-The Function and Storage location defaults to `westus2`; override it with
-`azd env set AZURE_FUNCTION_LOCATION <location>` before provisioning. The
-postprovision hook writes `.azure/deployment.json` for the demo.
+The shared runner discovers the lab, builds/lints Bicep, installs its isolated
+dependencies, runs Python and Node tests, deploys resources and runs the live
+quality gate. It saves outputs and live logs under this lab's ignored `.azure/`.
 
-From the repository root, run `dotnet run --file deploy.cs -- --demo 34`.
-
-### Manual az (fallback)
-
-From this lab directory, register `Microsoft.CognitiveServices`, `Microsoft.Web`,
-and `Microsoft.Storage` if the subscription has not already registered them:
+Alternatively, deploy manually:
 
 ```bash
-az login
-az account set --subscription "<subscription-id>"
-az group create --name rg-foundry-document-intelligence-demo --location eastus2
+cd 34-document-intelligence
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest -v
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep lint --file infra/main.bicep
+az group create --name rg-foundry-document-intelligence-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 mkdir -p .azure
 az deployment group create --name document-intelligence-demo \
   --resource-group rg-foundry-document-intelligence-demo \
-  --template-file infra/resources.bicep \
-  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 functionLocation=westus2 \
+  --template-file infra/main.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query properties.outputs -o json > .azure/deployment.json
+.venv/bin/python demo.py
 ```
 
-Override `functionLocation` if needed. Run `dotnet run --file demo.cs` to start
-the paid live quality gate after either deployment path.
+For manual deployment, register `Microsoft.CognitiveServices`, `Microsoft.Web`,
+and `Microsoft.Storage` if the subscription has not already registered them.
 Redeployment preserves stable resource names; each normal demo run saves an
 agent version (Foundry may reuse an identical version) and refreshes the secret
 connection. Do not copy deployment
@@ -178,10 +146,10 @@ and `WORKSHOP_TOOL_ENDPOINT`.
 Recheck the already saved agent/connection without changing either:
 
 ```bash
-dotnet run --file demo.cs -- --ask-only --repetitions 1
+.venv/bin/python demo.py --ask-only --repetitions 1
 ```
 
-There is no local tool execution in this mode. The C# app only sends requests and
+There is no local tool execution in this mode. Python only sends requests and
 assesses the returned cloud tool evidence. The portal may render JSON differently;
 the machine-readable contract is tested through the same saved agent.
 
@@ -203,8 +171,7 @@ The gate requires:
 - Strict seven-key agent JSON, matching the actual tool operation and values.
 - Two independent requests per document by default, all must pass.
 
-**Historical Python evidence (pre-migration Python harness; not .NET
-evidence):** the expanded twelve-PDF corpus passed the shared deployment command on
+The expanded twelve-PDF corpus passed the shared deployment command on
 2026-10-27: **12/12 direct analyses, 24/24 cloud agent requests and 96/96 agent
 field comparisons**. All 36 operations had distinct service IDs and matching
 repository PDF hashes. All six missing-total agent cases required review;
@@ -214,7 +181,7 @@ The saved agent is now **version 2**, with all twelve document IDs independently
 read back. Throttling was handled by bounded retries; the final workflow exited
 0 with no unhandled application errors.
 
-The initial two-document version was live-tested with the Python harness on 2026-10-27, including
+The initial two-document version was live-tested on 2026-10-27, including
 two direct extractions and four cloud agent cases. A separate six-request
 ask-only run also passed: **10/10 agent requests, 40/40 ground-truth field
 comparisons**, with correct missing-total review in all five relevant requests.
@@ -239,8 +206,7 @@ with a 120-second maximum delay; exhausted retries still fail visibly.
 
 ## Cleanup
 
-Run `azd down --purge` for the azd environment, or delete the dedicated manual
-group after the presentation; this removes the persistent
+Delete the dedicated group after the presentation; this removes the persistent
 agent/project, connection secret, Document Intelligence, Function plan and
 Storage together. Do not delete a group shared with unrelated resources.
 
@@ -252,16 +218,6 @@ The root `removeAll.sh` discovers lab 34 automatically and previews deletion by
 default. Cognitive Services soft deletion may retain resource names; consult the
 root cleanup instructions before redeploying a deleted group with the same names.
 Ignored local reports remain on your machine until you remove them.
-
-## Local validation
-
-From this lab directory:
-
-```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-dotnet run --file test_demo.cs
-```
 
 ## Microsoft references
 

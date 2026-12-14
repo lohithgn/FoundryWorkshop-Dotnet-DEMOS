@@ -3,10 +3,6 @@
 A standalone Foundry lab: reuse a version-pinned **instructional skill**, execute
 Python in **native Code Interpreter's cloud sandbox**, and download a real report
 and PNG chart. No local analysis or fabricated-artifact fallback exists.
-The local harness is the **.NET 10 C# file app `demo.cs`**. Cloud
-Python execution remains native Code Interpreter, not a local Python wrapper.
-The historical Python evidence below does not validate the .NET port; no .NET
-live Azure validation is claimed.
 
 ## What happens
 
@@ -48,7 +44,7 @@ native tool. No local subprocess execution, Toolbox, MCP, or hosted agent is use
 
 ## Prerequisites and preview caveats
 
-- .NET 10 SDK, Azure CLI/Bicep, and `az login` as an interactive user.
+- Python 3.10+, Azure CLI/Bicep, and `az login` as an interactive user.
 - Resource deployment and role-assignment permissions; the template assigns
   Foundry User (formerly Azure AI User) to that user at account scope.
 - GPT-4.1-mini `2025-04-14` GlobalStandard quota/availability in the selected
@@ -56,23 +52,13 @@ native tool. No local subprocess execution, Toolbox, MCP, or hosted agent is use
 - Both preview Skills operations and native Code Interpreter, container
   creation/content/deletion and Responses agent references must be supported by
   your Foundry project/region/model. SDK method availability alone does not
-  establish service support. The harness sends the preview feature header.
+  establish service support. `allow_preview=True` enables preview headers.
 
-The C# file app pins `Azure.Identity` 1.17.1 for `AzureCliCredential` and uses
-native REST for Skills, agent versions and the project OpenAI-compatible API.
-Routes, preview header and request shapes were checked against the pinned
-[Projects 2.7.0 generated builders](https://github.com/Azure/azure-sdk-for-python/blob/azure-ai-projects_2.7.0/sdk/ai/azure-ai-projects/azure/ai/projects/operations/_operations.py),
-[preview header implementation](https://github.com/Azure/azure-sdk-for-python/blob/azure-ai-projects_2.7.0/sdk/ai/azure-ai-projects/azure/ai/projects/models/_patch.py)
-and [OpenAI 3.35.1 resources](https://github.com/openai/openai-python/tree/v3.35.1/src/openai/resources).
-Skill ZIP upload is multipart `files` POST `/skills/{name}/versions?api-version=v1`;
-download is GET `/skills/{name}/versions/{version}/content?api-version=v1`.
-Both carry `Foundry-Features: Skills=V1Preview`. Agent definitions use
-`/agents/{name}/versions?api-version=v1`. Files, containers, Responses with
-`agent_reference`, and cited container-file content use the project's
-`/openai/v1` prefix. There is no cross-lab include or Python process.
-
-Some current Learn examples use auto-created containers;
-this lab uses an explicit container ID so its sandbox can be
+The installed SDK types/signatures were checked with `azure-ai-projects==2.7.0`
+and its transitive `openai==3.35.1` in offline validation. The Projects dependency
+owns the compatible OpenAI range; do not independently install an incompatible
+OpenAI major version. Some current Learn examples use auto-created containers;
+this lab uses the SDK-supported explicit container ID so its sandbox can be
 deleted even if inference fails. Unsupported explicit containers or other
 preview routes fail visibly; no auto-container or local fallback is attempted.
 
@@ -81,8 +67,7 @@ disabled in Bicep. Public networking is enabled for workshop convenience.
 GlobalStandard processing may occur outside the resource region. Only synthetic
 data is uploaded. The harness is noninteractive once Azure CLI login is available.
 
-**Historical Python live retries on 2026-11-09** (pre-migration Python harness;
-not .NET evidence): deployment, skill upload and native sandbox calls
+**Live retries on 2026-11-09:** deployment, skill upload and native sandbox calls
 completed, but an initial response omitted execution logs. After explicitly
 including Code Interpreter outputs, the next response returned real logs and
 calculated the expected totals, but the model did not print the required marker;
@@ -95,30 +80,20 @@ run's resource group was verified deleted. Offline tests alone do not prove
 current service availability, inference success, role propagation, or cloud
 deletion support.
 
-## Deploy
+## Deploy and run
 
-### azd (primary)
-
-From this folder, with the Azure Developer CLI, Azure CLI and .NET 10 SDK
-installed:
+From the repository root:
 
 ```bash
-azd auth login
 az login
-azd env new <environment-name>
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-set -a; eval "$(azd env get-values)"; set +a
+python3 deploy.py --subscription "<subscription-id>" --demo 30
 ```
 
-Select a subscription and location when prompted. The resource group is
-`rg-foundry-skill-data-analyst-<environment-name>`.
+The root runner discovers this folder; Bicep exposes `endpoint`, `deployment`,
+and `projectEndpoint`, accepts `principalId`/`location`, and applies the
+repository's `SecurityControl`/`SecurityExemption` tags.
 
-From the repository root, run `dotnet run --file deploy.cs -- --demo 30`.
-
-### Manual az (fallback)
-
-Deploy manually from this folder:
+Alternatively, deploy manually from this folder:
 
 ```bash
 az login
@@ -126,47 +101,25 @@ az account set --subscription "<subscription-id>"
 RG=rg-foundry-skill-data-analyst-demo
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION"
+az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --name lab30 --resource-group "$RG" \
-  --template-file infra/resources.bicep \
+  --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab30 --query properties.outputs.deployment.value -o tsv)
 ```
 
-## Run
-
-Then restore, build and run the C# file apps from this folder. For an existing deployment,
+Then install dependencies and run from this folder. For an existing deployment,
 set the two environment variables to its project endpoint and deployment name
 instead:
 
 ```bash
-dotnet --list-sdks
-dotnet restore demo.cs
-dotnet build demo.cs --framework net10.0
-dotnet restore test_demo.cs
-dotnet build test_demo.cs --framework net10.0
-dotnet run --file test_demo.cs --framework net10.0
-dotnet run --file demo.cs --framework net10.0 -- --help
-# Live, paid inference/sandbox only after deliberate login/deployment:
-dotnet run --file demo.cs --framework net10.0
-dotnet run --file demo.cs --framework net10.0 -- --save-artifacts
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py
+python demo.py --save-artifacts
 ```
-
-No `.csproj` or solution is needed; both files explicitly target `net10.0`.
-The offline harness uses `#:include demo.cs` to exercise production code.
-On machines defaulting to SDK 11, an explicit SDK 10 invocation works, for example:
-
-```powershell
-dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' build demo.cs
-dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file test_demo.cs
-dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' run --file demo.cs -- --help
-```
-
-`--project-endpoint` and `--deployment` override the environment defaults above.
-Help and malformed arguments never construct a credential or make network calls.
-Malformed arguments exit 2; service, validation and cleanup-only failures exit 1.
-The Entra scope is `https://ai.azure.com/.default`, never key authentication.
 
 Default: verified downloads remain in memory and are discarded at exit.
 `--save-artifacts` retains **only verified user artifacts** in this lab's
@@ -184,7 +137,7 @@ other errors. Errors remain nonzero: 400/404 can mean unsupported
 preview routes/model/region, 403 can mean RBAC/propagation, 429 quota/rate limits.
 The original service/validation error is retained with explicit preview guidance.
 
-## Costs
+## Costs and cleanup
 
 Each live run makes one model response request and uses a **billable Code
 Interpreter sandbox**, plus applicable storage/service costs. Repeated tool
@@ -202,37 +155,31 @@ Abrupt termination or a creation request that times out after server acceptance
 can leave resources whose IDs were never returned. Printed unique names/IDs
 identify known resources for manual cleanup; expiry is not proof of deletion.
 
-## Cleanup
-
-Run `azd down --purge` from this folder for an azd deployment, or delete only
-this lab's dedicated resource group after checking its actual name
+Delete only this lab's dedicated resource group after checking its actual name
 from deployment output and the selected subscription:
 
 ```bash
-az group delete --subscription "<subscription-id>" --name rg-foundry-skill-data-analyst-demo --yes
+az group delete --subscription "<subscription-id>" --name rg-foundry-skill-data-analyst-demo --yes --no-wait
 ```
 
 Optionally remove locally saved user artifacts with
 `rm -rf 30-skill-data-analyst/.azure/artifacts` **from the repository root**.
 
-## Local validation
+## Offline verification
 
 From this folder:
 
 ```bash
-dotnet run --file test_demo.cs --framework net10.0
+.venv/bin/python -m unittest discover -s . -p test_demo.py -v
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/main.bicep
 ```
 
-Tests exercise production REST request and response/tool/citation shapes at mocked network
+Tests exercise real SDK response/tool/citation shapes at mocked network
 boundaries: pinned skill roundtrip, happy path, independent fixture oracle,
 missing/failed tool evidence, malformed/foreign citations, downloaded content,
 optional persistence, creation failures, cleanup failures, unique names, CLI
-argument validation, native REST routes, preview headers and retry classification.
-They make no paid calls and never obtain an Entra token. Locally generated PNGs
-exist only as offline validator fixtures; live artifacts are always downloaded
-from the native container.
+timeouts/Entra/preview configuration, and API signatures. They make no paid calls.
 
 ## Official references
 

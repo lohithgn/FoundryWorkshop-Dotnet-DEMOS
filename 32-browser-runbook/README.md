@@ -1,80 +1,5 @@
 # 32 — Browser runbook: draft, approve, verify
 
-## Native .NET 10 entry point
-
-`demo.cs` is the primary C# file app, pinned to `Azure.Identity` **1.17.0**.
-It uses native REST plus MCP Streamable HTTP (JSON or SSE responses) against an
-ephemeral Foundry Toolbox containing **`type: "browser_automation"`** and the
-existing project connection. The model's host-restricted function calls execute
-in a **real managed remote browser session**, never a local browser/simulation.
-No project/solution file or cross-lab include is used.
-
-From this folder:
-
-```powershell
-dotnet --list-sdks
-dotnet restore .\demo.cs -p:TargetFramework=net10.0
-dotnet build .\demo.cs --framework net10.0 --no-restore
-dotnet run --file .\demo.cs --framework net10.0 -- --help
-dotnet restore .\test_demo.cs -p:TargetFramework=net10.0
-dotnet build .\test_demo.cs --framework net10.0 --no-restore
-dotnet run --file .\test_demo.cs --framework net10.0
-node --test .\fixture\test.js
-# Configuration only: no authentication, network, or existing resources:
-dotnet run --file .\demo.cs --framework net10.0 -- --preflight --connection browser-workspace
-# Live checks / drafting require the manually configured native connection:
-dotnet run --file .\demo.cs --framework net10.0 -- --verify-services
-dotnet run --file .\demo.cs --framework net10.0
-# Use only the exact values printed by that draft (never guess or auto-approve):
-dotnet run --file .\demo.cs --framework net10.0 -- --run-id <printed-run-id> --approve-action <printed-sha256>
-# Or delete that run without creating a browser session:
-dotnet run --file .\demo.cs --framework net10.0 -- --run-id <printed-run-id> --cleanup
-```
-
-When SDK 11 is the default, explicitly use SDK 10 for each command by replacing
-`dotnet` with `dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll'`
-(substitute the actual installed SDK 10 path). Both files declare
-`TargetFramework=net10.0`; the executable offline test harness asserts .NET 10.
-It is a file app, not a `dotnet test` project. `--help`, configuration preflight,
-and malformed arguments cannot authenticate or contact services; malformed
-arguments return **2**, including malformed run IDs/digests and conflicting flags.
-CLI/env/deployment-output precedence is documented below, including
-`BROWSER_AUTOMATION_CONNECTION_NAME` as the connection-ID alternative.
-
-`SKILL.md` is read locally by the C# host and injected into Responses instructions.
-The host validates native tool schemas, overwrites browserSessionId with the
-session it created, limits draft navigation/selectors/fields, verifies actual
-snapshots **and** server state, and never retries Submit. Approval remains a
-separate exact-action CLI invocation. A pending capability is atomically claimed;
-failed cleanup retains a cleanup-only capability. Session close, MCP termination,
-and toolbox deletion are attempted even after failure. Protect `.azure` with
-user-only filesystem permissions (Windows inherits directory ACLs); its control
-capabilities must not be shared or committed.
-
-The C# offline harness `#:include`s only this lab's production file. Fake HTTP/MCP
-boundaries test real production REST JSON, SSE parsing, MCP session headers and
-browser IDs, fail-closed schemas/errors, default draft-only behavior, exact
-approval, receipt verification, replay refusal, ambiguous submission without
-retry, and cleanup-only recovery. Digest compatibility is checked against the
-unchanged Node fixture. These offline fakes are **tests only**, not a runtime
-fallback. No Azure operations or deployments were performed.
-
-The native REST contract was checked against
-[Python SDK 2.7.0 operations](https://github.com/Azure/azure-sdk-for-python/blob/azure-ai-projects_2.7.0/sdk/ai/azure-ai-projects/azure/ai/projects/operations/_operations.py)
-and model definitions: `POST /toolboxes/{name}/versions?api-version=v1`, native
-`browser_automation.connection.project_connection_id`, then
-`/toolboxes/{name}/versions/{version}/mcp?api-version=v1`, and
-`/openai/v1/responses`. Foundry/Toolbox/Responses use
-`https://ai.azure.com/.default`; fixture control requests receive **no** Foundry
-Bearer token. Redirect following is disabled.
-
-**Actual native blockers remain:** a supported region/model and quota, deployed
-controlled fixture/Playwright Workspace, project-managed-identity RBAC, a manually
-created Browser Automation project connection, and remote MCP preview access.
-`--preflight` checks configuration only. `--verify-services` is a live
-fixture/connection/toolbox-schema check (no browser/model), not a deployment
-automation or proof of browser execution.
-
 A reusable skill guides an ephemeral, locally orchestrated agent through a
 **real managed remote browser**. `SKILL.md` is read locally and directly injected
 into the Foundry Responses request; it is **not** automatically discovered or
@@ -124,7 +49,7 @@ successful registration.
 
 ## Prerequisites and availability — read before deploying
 
-- .NET 10 SDK, Node.js 22+ for offline fixture tests, Azure CLI/Bicep and `az login`.
+- Python 3.11+, Node.js 22+ for offline fixture tests, Azure CLI/Bicep and `az login`.
 - Permission to provision Cognitive Services, App Service, Storage and
   `Microsoft.LoadTestService` resources, plus permission to create role assignments.
   Register those providers if required. The deployer's resource permissions are
@@ -148,68 +73,24 @@ successful registration.
 The lab was validated offline only. No Azure deployment, browser allocation or
 paid model request was performed during implementation.
 
-## Deploy
-
-### azd (primary)
-
-From this folder, install the Azure Developer CLI and .NET 10 SDK, sign in with
-`azd auth login`, and select a subscription with the permissions described above.
-Set the connection name before provisioning: the preprovision hook runs the
-configuration-only preflight and does not create or verify the connection.
-
-```bash
-export BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace
-az login
-azd auth login
-azd env new <environment-name>
-azd env set AZURE_LOCATION eastus
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-In PowerShell, use `$env:BROWSER_AUTOMATION_CONNECTION_NAME = "browser-workspace"`
-instead of `export`. Select a subscription when prompted. The resource group is
-`rg-foundry-browser-runbook-<environment-name>`. Set
-`AZURE_FUNCTION_LOCATION` with `azd env set` if Function hosting should use
-a different region (it defaults to `eastus` independently of `AZURE_LOCATION`).
-The postprovision hook writes `.azure/deployment.json` for the demo.
-For other model settings, use `azd env set` with `AZURE_PROJECT_NAME`,
-`AZURE_DEPLOYMENT_NAME`, `AZURE_MODEL_NAME`, `AZURE_MODEL_VERSION`, or
-`AZURE_CAPACITY`.
-
-Provisioning is partial: manually create the Browser Automation project
-connection using the project managed identity as described below, and ensure
-the subscription has remote MCP preview access. Then run `--verify-services`
-before the demo.
-
-From the repository root, run `BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace dotnet run --file deploy.cs -- --demo 32 --location eastus`.
-
-### Manual az (fallback)
+## Provision and connect
 
 From this folder:
 
 ```bash
 export BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace
-dotnet run --file demo.cs -- --preflight
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python demo.py --preflight
 mkdir -p .azure
 az login
-az group create --name rg-browser-runbook --location eastus
+az group create --name rg-browser-runbook --location eastus --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create \
-  --name lab32 \
   --resource-group rg-browser-runbook \
-  --template-file infra/resources.bicep \
-  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus \
+  --template-file infra/main.bicep \
+  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
-export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g rg-browser-runbook -n lab32 --query properties.outputs.projectEndpoint.value -o tsv)
-export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g rg-browser-runbook -n lab32 --query properties.outputs.deployment.value -o tsv)
-export WORKSHOP_TOOL_ENDPOINT=$(az deployment group show -g rg-browser-runbook -n lab32 --query properties.outputs.toolEndpoint.value -o tsv)
 ```
-
-For custom settings, pass `projectName`, `deploymentName`, `modelName`,
-`modelVersion`, `capacity`, or `functionLocation` with `--parameters`.
-
-## Provision and connect
 
 The template provisions:
 
@@ -247,7 +128,7 @@ Alternatively, copy the full connection resource ID from its details:
 
 ```bash
 export BROWSER_AUTOMATION_PROJECT_CONNECTION_ID='/subscriptions/.../resourceGroups/.../providers/Microsoft.CognitiveServices/accounts/.../projects/.../connections/...'
-dotnet run --file demo.cs -- --verify-services
+.venv/bin/python demo.py --verify-services
 ```
 
 `--preflight` is **configuration-only**: it checks that a syntactically valid
@@ -280,21 +161,21 @@ supplies the downstream Playwright authentication. No API keys are required.
 ## Run and explicitly decide
 
 ```bash
-dotnet run --file demo.cs
+.venv/bin/python demo.py
 ```
 
 Review the printed action, actual managed-tool completion evidence and rejection
 verification. To leave it unapproved, use the printed cleanup command:
 
 ```text
-dotnet run --file demo.cs -- --run-id <printed-run-id> --cleanup
+python demo.py --run-id <printed-run-id> --cleanup
 ```
 
 Only if you want the **synthetic** registration created, use the exact printed
-approval command from this folder:
+approval command, using this folder's `.venv/bin/python`:
 
 ```text
-dotnet run --file demo.cs -- --run-id <printed-run-id> --approve-action <printed-action-sha256>
+python demo.py --run-id <printed-run-id> --approve-action <printed-action-sha256>
 ```
 
 The angle-bracket values above are instructions to copy actual run output, not
@@ -317,19 +198,25 @@ environment override that file:
 When using the shared runner, select `--location eastus` (or another documented
 supported region); its usual `eastus2` default is not accepted by this template.
 Complete the manual connection/preview prerequisites before the runner's live step.
-Before it mutates providers/groups, the runner automatically invokes
-`dotnet run --file 32-browser-runbook/demo.cs -- --preflight`
+From the repository root, the runner command is:
+
+```bash
+BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace python3 deploy.py --demo 32 --location eastus
+```
+
+Before that command mutates providers/groups, the runner automatically invokes
+`32-browser-runbook/.venv/bin/python 32-browser-runbook/demo.py --preflight`
 with the same environment. The runner does not create the connection: on a first
 deployment its live step will fail until you manually create `browser-workspace`
 in the newly provisioned project. After that setup, use this lab's
-`--verify-services`, then `demo.cs`; do not repeatedly reprovision merely to
+`--verify-services`, then `demo.py`; do not repeatedly reprovision merely to
 retry a missing manual connection. If both connection environment variables are
 set, the full-ID variable takes precedence; clear stale IDs before using a name.
 
 Do not point this code at a real registration service. The fixture preflight
 requires this lab's exact synthetic identity and canonical base URL.
 
-## Evidence and safety boundary
+## Evidence, safety boundary and cleanup
 
 - Native MCP `tools/call` results, rather than model-authored logs, drive the loop.
   The host discovers/validates the documented `create_browser_session`,
@@ -371,32 +258,29 @@ Preview does not mean free. Check current
 and your model's pricing. Closing the browser or deleting a run does not stop
 the hosting plan's charges.
 
-## Cleanup
-
-After cleaning up pending runs, run `azd down --purge` from this folder for an
-azd deployment, or delete the manual resource group:
+After the workshop:
 
 ```bash
-az group delete --name rg-browser-runbook --yes
+az group delete --name rg-browser-runbook --yes --no-wait
 ```
 
 After group deletion completes, remove this lab's private pending/claimed files
 from `.azure`. Do not remove deployment outputs while a run still needs cleanup.
 
-## Local validation
+## Offline validation
 
 ```bash
-dotnet run --file test_demo.cs
-node --test fixture/test.js
+.venv/bin/python -m unittest discover -s . -p test_demo.py -v
+.venv/bin/python -m compileall -q demo.py test_demo.py
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/main.bicep
 ```
 
-Tests mock Azure/model/MCP boundaries, check production REST serialization and
+Tests mock Azure/model/MCP boundaries, check installed SDK serialization and
 Responses function-call shapes, reject model-text-only evidence, verify
 approval/action binding and no retry after ambiguous failure, and exercise
 session/toolbox cleanup and pending-file replay guards. They also execute the
-real fixture state machine with Node's built-in test runner (`fixture/test.js`) (no browser mock
+real fixture state machine with Node's built-in test runner (no browser mock
 presented as a live run), including ETag races, expiration, rejection, single-use
 submission, receipt records and deletion.
 

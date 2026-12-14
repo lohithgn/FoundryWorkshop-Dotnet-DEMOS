@@ -5,48 +5,14 @@ ask two questions, retain its actual answers and stored response IDs, and evalua
 the question/answer pairs using `builtin.coherence`. Print run metadata, result counts, and per-item
 scores. This is not a local string comparison presented as a Foundry evaluation.
 
-> .NET 10 file-based C# is the lab workflow. Python-era
-> evidence in the historical record does not validate the .NET port; no .NET live
-> Azure validation is claimed.
-
-Restore and build each .NET 10 file app from this folder:
-
-```bash
-dotnet restore demo.cs && dotnet build demo.cs
-dotnet restore test_demo.cs && dotnet build test_demo.cs
-dotnet restore test_deploy_lab.cs && dotnet build test_deploy_lab.cs
-```
-
 ## Deploy
 
-Requires the .NET 10 SDK, Azure CLI with Bicep, resource creation and role-assignment
+Requires Python 3.10+, Azure CLI with Bicep, resource creation and role-assignment
 permissions, and Foundry Agent Service/cloud evaluation support and model quota
 in the selected region. Cloud response evaluation uses preview Foundry APIs.
 The template creates a Foundry account, project, `gpt-4.1-mini` deployment
 (`2025-04-14`, Global Standard), presenter RBAC, and project identity RBAC
 for evaluator inference. API keys are disabled; endpoints are public.
-
-### azd (primary)
-
-From this folder, install the Azure Developer CLI, sign in, and provision:
-
-```bash
-az login
-azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-The resource group is `rg-foundry-agent-evaluation-<environment-name>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 8`.
-
-### Manual az (fallback)
 
 Run from this folder:
 
@@ -56,9 +22,9 @@ az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RESOURCE_GROUP="rg-foundry-agent-evaluation-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/resources.bicep \
+  --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.projectEndpoint.value -o tsv)"
@@ -69,9 +35,10 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" 
 ## Run and present
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs
-dotnet run --file demo.cs --
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py
 ```
 
 1. Show the agent's two answers and their stored response IDs.
@@ -127,29 +94,19 @@ Evidence is retained locally in ignored `.azure/live-before-fix.log`,
 Coherence is not factual correctness: a coherent explanation can still contain
 incorrect product claims. This small lab does not verify groundedness or accuracy.
 
-## Local validation
+## Validate, costs, and cleanup
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
-dotnet run --file test_demo.cs
-dotnet run --file test_deploy_lab.cs
+python -m unittest discover -s . -p 'test_*.py' -v
+az group delete --name "$RESOURCE_GROUP" --yes
 ```
-
-## Costs
 
 Generation and judge requests are billed. Both project and presenter RBAC may
 need time to propagate after deployment. Use **projectEndpoint**, not the
 account inference URL. A coherence score on two benign questions is neither a
 safety certification nor a comprehensive agent-quality benchmark.
-
-## Cleanup
-
-Use `azd down --purge` for the azd environment, or
-`az group delete --name "$RESOURCE_GROUP" --yes` for the manual group.
-Do not delete resources without separate authorization.
 
 - [Evaluate precomputed datasets, including inline data](https://learn.microsoft.com/azure/foundry/observability/how-to/cloud-evaluation-datasets)
 - [Feature F008](../BACKLOG.md#f008---microsoft-foundry-agent-evaluation)

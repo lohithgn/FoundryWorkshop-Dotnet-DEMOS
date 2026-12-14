@@ -1,60 +1,5 @@
 # 31 - Native Foundry agent memory
 
-## Native .NET 10 entry point
-
-`demo.cs` is the primary, genuine C# file app, pinned to `Azure.Identity` **1.17.0**.
-It calls the same native Foundry REST contract directly with `HttpClient`; no
-Python process, project/solution file, local memory substitute, or cross-lab include
-is involved.
-
-From this folder (Azure CLI sessions and configuration are the same as below):
-
-```powershell
-dotnet --list-sdks
-dotnet restore .\demo.cs -p:TargetFramework=net10.0
-dotnet build .\demo.cs --framework net10.0 --no-restore
-dotnet run --file .\demo.cs --framework net10.0 -- --help
-dotnet restore .\test_demo.cs -p:TargetFramework=net10.0
-dotnet build .\test_demo.cs --framework net10.0 --no-restore
-dotnet run --file .\test_demo.cs --framework net10.0
-# Authentication-only, intentionally live CLI/Graph (no Foundry):
-dotnet run --file .\demo.cs --framework net10.0 -- --preflight
-# Live native memory demonstration, only after configuring existing resources:
-dotnet run --file .\demo.cs --framework net10.0
-```
-
-If a newer SDK is the default, select the installed .NET 10 SDK explicitly for
-**each** command: replace `dotnet` with
-`dotnet 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll'` (use the actual SDK 10
-path from `--list-sdks`). Both files declare `TargetFramework=net10.0`;
-the offline harness also asserts that it runs on .NET 10. Tests are executable
-file apps, not `dotnet test` projects. `--help` and malformed arguments are
-handled before authentication/live calls; malformed arguments return **2**.
-The memory `--preflight` is deliberately *not* an offline check: it authenticates
-both existing real users via Graph and rejects missing/duplicate sessions.
-
-The C# harness `#:include`s only this lab's production `demo.cs`. An in-memory
-HTTP handler exercises production native store creation, update polling, scope
-search, five independent agent conversations, forgetting/item enumeration,
-wrong scopes/leaked codes, failures, and reverse-order cleanup. It is not a
-replacement for live verification. Requests use `api-version=v1`,
-`Foundry-Features: MemoryStores=V1Preview`, and the
-`https://ai.azure.com/.default` audience. Graph uses a separate CLI token for
-`https://graph.microsoft.com/` in each real user's isolated CLI cache.
-The source contract was checked against the
-[pinned Python SDK 2.7.0 generated operations](https://github.com/Azure/azure-sdk-for-python/blob/azure-ai-projects_2.7.0/sdk/ai/azure-ai-projects/azure/ai/projects/operations/_operations.py)
-and its `_patch_memories.py` / `_patch.py`: create is `POST /memory_stores`,
-polling is `GET /memory_stores/{name}/updates/{id}`, and scoped item enumeration
-is **POST** `/memory_stores/{name}/items:list` with a `scope` JSON body.
-Agent inference uses `/openai/v1/responses` with `agent_reference`; no previous
-history or response ID is passed.
-
-**Native blockers:** two real Graph-delegated logins in one tenant, presenter
-Foundry RBAC, project-managed-identity model access, supported memory preview,
-and compatible chat/embedding deployments/quota are still required. Offline
-builds/tests do not establish any of these. No Azure operations or deployments
-were performed for C# validation.
-
 Persist a preference from one conversation, recall it in a **fresh independent
 conversation without its history**, isolate two real authenticated users, and
 delete one user's memory without deleting the other's.
@@ -133,7 +78,7 @@ trusted backend input; this lab deliberately does not send it.
 
 ## Prerequisites and authentication-only preflight
 
-- .NET 10 SDK, Azure CLI with Bicep, and two **different real Entra users in the
+- Python 3.10+, Azure CLI with Bicep, and two **different real Entra users in the
   same tenant** able to acquire delegated Graph tokens and call `/me`.
 - Deployment permissions including role assignment creation.
 - A region with preview Memory Store support and quota for GPT-4.1-mini
@@ -156,7 +101,10 @@ export SECOND_AZURE_CONFIG_DIR="$PWD/.azure/user2"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions
 # In that second login, select the OTHER real user.
-dotnet run --file demo.cs -- --preflight
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py --preflight
 ```
 
 Protect both CLI caches; do not commit or share them. `--preflight` authenticates
@@ -165,47 +113,16 @@ calls**. It does not prove Foundry access, quota, preview support or model
 compatibility. Live execution repeats preflight before creating a store. Failed
 authentication never falls back to synthetic users or a one-user demo.
 
-## Deploy
-
-Before deploying, prepare two different real Entra user CLI sessions in the same
-tenant as described under [Prerequisites and authentication-only preflight](#prerequisites-and-authentication-only-preflight),
-and keep `AZURE_TENANT_ID` and `SECOND_AZURE_CONFIG_DIR` exported.
-
-### azd (primary)
-
-From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
-
-```bash
-az login
-azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-In PowerShell, set the principal with
-`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
-Load demo variables with
-`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
-
-The preprovision hook runs the offline lab tests, then `demo.cs --preflight`;
-this authenticates both users through Graph before provisioning. `azd up`
-provisions only; to run the live demo once after provisioning, set
-`azd env set RUN_LIVE_DEMO true` before `azd up`. String parameters can be
-overridden with `AZURE_PROJECT_NAME` (`native-agent-memory`),
-`AZURE_DEPLOYMENT_NAME` (`gpt-4.1-mini`), and
-`AZURE_EMBEDDING_DEPLOYMENT_NAME` (`text-embedding-3-small`). The resource group
-is `rg-foundry-native-agent-memory-<environment-name>`; use a separate environment
-name if the manual flow already owns `rg-foundry-native-agent-memory-demo` and
-do not mix lifecycle tools for one group.
+## Deploy and run
 
 After the preflight succeeds, from the repository root, retain both exported
-identity variables and run `dotnet run --file deploy.cs -- --demo 31`.
+identity variables and use the existing runner:
 
-The root runner automatically runs `demo.cs --preflight` before provider
+```bash
+python3 deploy.py --subscription "<subscription-id>" --demo 31
+```
+
+The root runner automatically runs `demo.py --preflight` before provider
 registration or resource-group changes. The explicit preflight above is also
 useful for checking authentication independently. Other provisioning tools must
 run it explicitly before deployment: the live entry point cannot undo
@@ -213,30 +130,22 @@ infrastructure already provisioned externally. The template
 accepts `principalId` and `location` and returns `endpoint`, `deployment`,
 `projectEndpoint`, and `embeddingDeployment` for the shared runner contract.
 
-### Manual az (fallback)
-
 Standalone deployment, from this folder:
 
 ```bash
-dotnet run --file demo.cs -- --preflight
+python demo.py --preflight
 RG=rg-foundry-native-agent-memory-demo
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION"
+az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --name lab31 --resource-group "$RG" \
-  --template-file infra/resources.bicep \
+  --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.deployment.value -o tsv)
 export AZURE_OPENAI_EMBEDDING_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab31 --query properties.outputs.embeddingDeployment.value -o tsv)
+python demo.py
 ```
-
-For custom deployments, pass `projectName`, `deploymentName`, and
-`embeddingDeploymentName` with `--parameters` as needed.
-
-## Run
-
-From this folder, run `dotnet run --file demo.cs`.
 
 The Bicep template disables API keys, enables public networking for the workshop,
 and applies the repository's security tags. GlobalStandard processing may occur
@@ -245,8 +154,11 @@ IDs, temporary resource IDs, preferences and actual returned usage are printed.
 
 ## Limits, errors and costs
 
-This is preview software called through the native REST contract described
-above; memory operation kinds are `create`/`update`/`delete`.
+This is preview software pinned to `azure-ai-projects==2.7.0`. The SDK's update
+poller returns `MemoryStoreUpdateCompletedResult.memory_operations` directly,
+not an extra `.result` wrapper; operation kinds are `create`/`update`/`delete`.
+The installed SDK wire-format tests cover the actual message serialization,
+polling and deserialization, not just hand-written stand-in payloads.
 
 - A successful run makes **five model response requests**, two native extraction
   operations, and multiple native searches. Extraction and search can incur chat
@@ -257,10 +169,10 @@ above; memory operation kinds are `create`/`update`/`delete`.
   memory quality or universal isolation benchmark.
 - Extraction and each search-state wait are bounded to **180 seconds**;
   Foundry HTTP reads and OpenAI requests to **60 seconds**, connections to
-  **15 seconds** for the project client. The update polling timeout is a wait
+  **15 seconds** for the project client. Native SDK poller timeout is a wait
   bound, not server-side cancellation; a cloud update can still be in flight
   when cleanup starts. Network operations/cleanup can extend total elapsed time.
-- Automatic HTTP retries are disabled. No inference/search error is treated
+- Automatic SDK HTTP retries are disabled. No inference/search error is treated
   as empty memory. Failed, superseded, empty or incomplete extraction, wrong
   scope, leaked code, invalid JSON, wrong answer, deletion rejection, timeout or
   cleanup failure exits nonzero. 403/RBAC propagation, 429/quota, unsupported
@@ -269,16 +181,17 @@ above; memory operation kinds are `create`/`update`/`delete`.
   This verifies current search/item visibility after scope deletion, not physical
   erasure timing, backup retention or deletion of every historical service log.
 
-## Local validation
+## Offline validation versus live verification
 
 ```bash
-dotnet run --file test_demo.cs
+python -m unittest discover -s . -p 'test_demo.py' -v
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep build --file infra/resources.bicep --stdout >/dev/null
+az bicep lint --file infra/main.bicep
 ```
 
-Tests are offline: production native-memory REST calls run through an in-memory
-HTTP handler at mocked service boundaries. They check extraction, independent conversations/no history replay,
+Tests are offline: actual SDK model instances, mocked service boundaries, and
+the installed SDK's real native-memory operations through an in-memory HTTP
+transport. They check extraction, independent conversations/no history replay,
 scopes, native search, forgetting, failure handling and cleanup. They do **not**
 prove live extraction quality, identity permissions or Foundry availability.
 No Azure deployment or paid request was used to validate this implementation.
@@ -293,13 +206,12 @@ returned can leave resources; finalizers cannot guarantee cleanup in those cases
 Inspect the printed `coffee-memory-*`, `memory-reader-*`, conversation and
 response IDs in this dedicated project. Remove only this run's resources.
 
-Infrastructure/model deployments remain after execution. Run `azd down --purge`
-from this folder for an azd deployment, or after confirming the subscription and
-resource group, delete the dedicated manual lab group:
+Infrastructure/model deployments remain after execution. After confirming the
+subscription/resource group, delete the dedicated lab group:
 
 ```bash
 az group delete --subscription "<subscription-id>" \
-  --name rg-foundry-native-agent-memory-demo --yes
+  --name rg-foundry-native-agent-memory-demo --yes --no-wait
 ```
 
 This is also the root runner's default group name. If an earlier manual run used

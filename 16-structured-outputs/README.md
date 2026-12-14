@@ -5,9 +5,9 @@ support tickets. Compare instructions alone, few-shot examples, and real
 **strict JSON Schema** using GPT-4.1-mini `2025-04-14`. The default CLI is
 noninteractive and makes **14 real requests** (12 comparisons plus two probes).
 
-## Prerequisites
+## Prerequisites, deploy, run, test
 
-.NET 10 SDK, Azure CLI/Bicep, `az login`, model access/quota. Deployment requires
+Python 3.10+, Azure CLI/Bicep, `az login`, model access/quota. Deployment requires
 resource-creation and role-assignment privileges, such as Contributor plus User
 Access Administrator. Inference uses `DefaultAzureCredential` and **Cognitive
 Services OpenAI User**, never API keys or an interactive browser.
@@ -16,88 +16,30 @@ application registration object ID/client ID, and `principalType=ServicePrincipa
 Configure `DefaultAzureCredential` for that same identity separately.
 Allow several minutes for RBAC propagation after deployment.
 
+Run from this directory:
+
 ```bash
 az login
 az account set --subscription YOUR_SUBSCRIPTION_ID
 az cognitiveservices model list --location eastus2 -o table
 az cognitiveservices usage list --location eastus2 -o table
 # Verify gpt-4.1-mini, version 2025-04-14, GlobalStandard, and sufficient quota.
-```
-
-## Deploy
-
-### azd (primary)
-
-From this lab folder, use .NET 10, Azure CLI/Bicep, and Azure Developer CLI:
-
-```bash
-az login
-azd auth login
-azd env new demo
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-In PowerShell, set the principal with
-`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
-Load demo variables with
-`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
-
-The postprovision hook writes
-`.azure/deployment.json` in the classic runner's shape. `azd up` provisions only. To run the live demo once after provisioning, set
-`azd env set RUN_LIVE_DEMO true`; failures are reported without automatic retries
-(rerun after DNS/RBAC propagation). azd uses the standard layout: `infra/main.bicep` is a
-subscription-scope wrapper that creates the resource group and calls the unchanged
-resource-group template `infra/resources.bicep` with its model/capacity defaults.
-String parameters can be overridden with
-`AZURE_DEPLOYMENT_NAME` and `AZURE_PRINCIPAL_TYPE` (default `User`). For an
-application, set `AZURE_PRINCIPAL_TYPE` to `ServicePrincipal` and
-`AZURE_PRINCIPAL_ID` to its service principal object ID.
-The resource group is `rg-foundry-structured-outputs-<environment>`.
-Use a separate environment name if the old deployment flow already owns
-`rg-foundry-structured-outputs-demo`; do not mix lifecycle tools for one group.
-
-From the repository root, run
-`dotnet run --file deploy.cs -- --demo 16 --prefix rg-foundry-runner`.
-This uses a different resource group from the azd `demo` environment above.
-
-### Manual az (fallback)
-
-Run from this directory. For an application, use the service principal object ID
-and pass `principalType=ServicePrincipal`. Pass `deploymentName=<name>` to match
-an `AZURE_DEPLOYMENT_NAME` override.
-
-```bash
 RG=foundry-lab16
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION"
-az deployment group create --name lab16 -g "$RG" --template-file infra/resources.bicep \
+az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --name lab16 -g "$RG" --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab16 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab16 --query properties.outputs.deployment.value -o tsv)
-```
-
-## Run
-
-```bash
-dotnet run --file demo.cs -- --offline-errors
-dotnet run --file demo.cs -- --help
-# Live model requests (not part of offline validation):
-dotnet run --file demo.cs
-```
-
-## Local validation
-
-```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py --offline-errors
+python demo.py
+python -m unittest discover -s . -p 'test_demo.py' -v
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep build --file infra/resources.bicep --stdout >/dev/null
-dotnet run --file test_demo.cs
 ```
 
 No Azure provisioning or inference is performed by the offline tests.
@@ -115,7 +57,7 @@ This pause is outside inference and does not retry or hide failed requests.
 
 ## Schema and independent labels
 
-The schema in `demo.cs` uses only the supported subset: a root object, required
+The schema in `demo.py` uses only the supported subset: a root object, required
 properties, nullable strings, enums, and `additionalProperties: false`.
 All three fields are required; **missing information is represented by null**,
 not omitted or invented. Priorities follow an explicit rule: multiple users
@@ -152,7 +94,7 @@ tickets remain the same across modes.
   neither a model refusal nor valid extracted data. The CLI says when no API
   refusal occurred; it does not falsify one.
 * Explicit offline refusal, `length`, and `content_filter` fixtures in
-  `dotnet run --file demo.cs -- --offline-errors` and `test_demo.cs` make handling these branches repeatable, without presenting
+  `python demo.py --offline-errors` and `test_demo.py` make handling these branches repeatable, without presenting
   mocked data as live cloud output. Refusals are not ordinary null-valued records.
 
 The CLI prints raw output, service-reported usage, schema compliance, per-field
@@ -160,7 +102,7 @@ matches, and per-mode accuracy. A successful run need not achieve perfect accura
 Strict schema is not a correctness or safety guarantee; four examples prove
 neither production readiness nor that one prompting method always wins.
 
-## Costs, output contract
+## Costs, output contract, cleanup
 
 Inputs: `principalId`, `location`; outputs: `endpoint`, `deployment`
 (`ticket-extractor`), directly compatible with the root runner.
@@ -172,10 +114,9 @@ Deployments consume quota but this lab does not provision throughput billing.
 Public networking is enabled; GlobalStandard may process outside the account
 region. Use only synthetic tickets, never confidential support content.
 
-## Cleanup
-
-Run `azd down --purge` for the azd path, or
-`az group delete --name "$RG" --yes` for the manual path.
+```bash
+az group delete --name "$RG" --yes --no-wait
+```
 
 ## Official sources
 

@@ -1,113 +1,94 @@
 # Microsoft Agent Framework - Four tiny orchestration samples
 
 Four independent examples share one Foundry model deployment. Each pattern is
-implemented in its own standalone .NET 10 file-based app; `demo.cs` selects and
-runs them. Local C# workflow code orchestrates the agents; Foundry performs
-inference.
+implemented in its own small Python file; `demo.py` selects and runs them.
+Agent Framework orchestrates **locally**; Foundry performs model inference.
 
-This folder contains dependency-free .NET 10 file-based apps for the four
-patterns, a `demo.cs` selector, lifecycle helpers, and offline test harnesses.
-The C# sources use `#:include`, supported by .NET 10 SDK 10.0.300 and later.
-
-| Pattern | .NET 10 | Super-simple scenario |
+| Pattern | Sample | Super-simple scenario |
 | --- | --- | --- |
-| Sequential | [sequential.cs](./sequential.cs) | Writer drafts an invitation, editor shortens it |
-| Concurrent | [concurrent_sample.cs](./concurrent_sample.cs) | Independently suggest a title and a snack |
-| Group Chat | [group_chat.cs](./group_chat.cs) | Planner and reviewer refine a two-item agenda |
-| Magentic | [magentic.cs](./magentic.cs) | Manager asks title/checklist specialists for a tiny workshop card |
+| Sequential | [sequential.py](./sequential.py) | Writer drafts an invitation, editor shortens it |
+| Concurrent | [concurrent_sample.py](./concurrent_sample.py) | Independently suggest a title and a snack |
+| Group Chat | [group_chat.py](./group_chat.py) | Planner and reviewer refine a two-item agenda |
+| Magentic | [magentic.py](./magentic.py) | Manager asks title/checklist specialists for a tiny workshop card |
 
-"Magentic" is the framework's manager-driven pattern, not a typo for
+`concurrent_sample.py` avoids shadowing Python's standard-library `concurrent`
+package. "Magentic" is the framework's manager-driven pattern, not a typo for
 "magnetic." No web research, tools, hosted agent deployment, database, or UI.
-
-## .NET 10 file-based apps
-
-Run these commands from this folder. No project file, NuGet package, or live
-Azure resource is needed to restore, build, or run the offline tests. The apps
-use the project endpoint from the Bicep output, obtain a bearer token through
-`az account get-access-token`, and call the Foundry chat-completions API. A live
-sample requires `az login`, network access, and a deployed model.
-
-`demo.cs` runs all four workflows by default. Choose one by selector or invoke
-its standalone file:
-
-```bash
-export FOUNDRY_PROJECT_ENDPOINT="https://<account>.services.ai.azure.com/api/projects/orchestration-demo"
-export AZURE_OPENAI_DEPLOYMENT="gpt-4.1-mini"
-dotnet run --file demo.cs -- --pattern sequential
-dotnet run --file demo.cs -- --pattern concurrent
-dotnet run --file demo.cs -- --pattern group-chat
-dotnet run --file demo.cs -- --pattern magentic
-dotnet run --file demo.cs -- --pattern all
-# Standalone pattern entry points:
-dotnet run --file sequential.cs
-dotnet run --file concurrent_sample.cs
-dotnet run --file group_chat.cs
-dotnet run --file magentic.cs
-```
-
-The CLI also accepts `--project-endpoint HTTPS_URL` and `--deployment NAME`.
-`FOUNDRY_PROJECT_ENDPOINT` is required; the deployment defaults to
-`gpt-4.1-mini`. Use `--help` for an entry point's options. Each workflow has a
-five-minute cancellation deadline. Group Chat uses round-robin turns and stops
-after four assistant messages (five-round cap). Magentic asks its manager to
-select specialists and is bounded to five manager rounds, two stalls, and one
-reset.
 
 ## Deploy
 
-Requires the .NET 10 SDK (10.0.300+), Azure CLI with Bicep, an interactive Azure user with resource
+Requires Python 3.10+, Azure CLI with Bicep, an interactive Azure user with resource
 creation and role-assignment permissions, and Foundry project/model availability.
 Bicep creates one keyless account, project, `gpt-4.1-mini` (`2025-04-14`, Global
 Standard) deployment, and presenter Foundry User RBAC. Endpoints are public.
 
-### azd (primary)
+### Recommended: saved lab lifecycle
 
-From this lab folder, use Azure Developer CLI:
-
-```bash
-az login
-azd auth login
-azd env new student01
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-In PowerShell, set the principal with
-`azd env set AZURE_PRINCIPAL_ID (az ad signed-in-user show --query id -o tsv)`.
-Load demo variables with
-`azd env get-values --output json | ConvertFrom-Json -AsHashtable | ForEach-Object { foreach ($key in $_.Keys) { [Environment]::SetEnvironmentVariable($key, $_[$key], 'Process') } }`.
-
-The resource group is `rg-foundry-agent-orchestrations-<environment>`.
-`azd up` provisions only unless `RUN_LIVE_DEMO` is set to `true`. Do not mix
-azd and the saved lifecycle tools for the same resource group. Choose a
-student-specific environment other than `demo` to keep it separate from the
-default root-runner group.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 13`.
-
-### Manual az (fallback)
-
-To deploy without running tests or samples, prepare the saved
-name first. Preparation reads Azure account/group information but creates no
-Azure resources. Use the same student ID, subscription, and location on retries
-(copy `accountName` from the "Lab lifecycle" line printed by the command):
+Run from this folder in Bash/Zsh. Give each student a different `STUDENT_ID`
+when sharing a subscription:
 
 ```bash
 az login
 az account set --subscription "<subscription-id>"
 STUDENT_ID="student01"
-dotnet run --file deploy_lab.cs -- --prefix "rg-foundry-${STUDENT_ID}" --location eastus2 --prepare-only
+python3 deploy_lab.py --prefix "rg-foundry-${STUDENT_ID}" --location eastus2
+export FOUNDRY_PROJECT_ENDPOINT="$(python3 -c 'import json; print(json.load(open(".azure/lab-deployment.json"))["outputs"]["projectEndpoint"]["value"])')"
+export AZURE_OPENAI_DEPLOYMENT="$(python3 -c 'import json; print(json.load(open(".azure/lab-deployment.json"))["outputs"]["deployment"]["value"])')"
+```
+
+The script installs dependencies, runs offline tests, deploys, then runs all four
+live samples (billable). It generates a random account name **once**, saves it
+in `.azure/lab-deployment.json` **before** testing/deploying, and passes that name
+to Bicep. Repeat the same command after a failure or to update the deployment:
+it reuses the saved name rather than creating another account.
+
+Do not delete the state file or run concurrent deployments from the same lab
+folder. It records the subscription, resource group, location, account name, and
+outputs. Do not copy it between students. Existing groups without matching local
+state and ownership tags are rejected; changing target or location requires
+cleanup and a new lifecycle.
+
+For a **clean rebuild**, delete the tracked group first, then explicitly rotate
+the account name:
+
+```bash
+python3 cleanup.py
+python3 deploy_lab.py --prefix "rg-foundry-${STUDENT_ID}" --location eastus2 --start-fresh
+```
+
+`--start-fresh` refuses while the group exists. Normal deployment refuses a
+lifecycle marked deleted by cleanup. No restore or purge is performed, and no
+purge permissions are needed. Re-export endpoints after rebuilding.
+
+Deleting a Foundry account leaves a soft-deleted name reserved for 48 hours.
+The new lifecycle avoids that name; it does not bypass subscription model quota
+or service availability. If deletion was performed outside `cleanup.py`, verify
+the group is gone and use `--start-fresh`. A legacy script state without
+`accountName` also requires cleanup followed by `--start-fresh`; it is never
+silently migrated into an extra live account.
+
+If deployment reports `RequestConflict` / "Another operation is in progress",
+allow the current Azure operation to finish, then retry the same deployment
+command **without `--start-fresh`**. Keep the saved state; do not clean up merely
+to retry a partial deployment. The template creates the project before the
+model deployment to avoid overlapping account child operations.
+
+### Manual Bicep deployment using the same lifecycle
+
+To deploy without installing dependencies or running samples, prepare the saved
+name first. Preparation reads Azure account/group information but creates no
+Azure resources. Use the same student ID, subscription, and location on retries:
+
+```bash
+STUDENT_ID="student01"
+python3 deploy_lab.py --prefix "rg-foundry-${STUDENT_ID}" --location eastus2 --prepare-only
 az provider register --namespace Microsoft.CognitiveServices --wait
 RESOURCE_GROUP="rg-foundry-${STUDENT_ID}-agent-orchestrations-demo"
-ACCOUNT_NAME="<accountName-from-prepare-output>"
+ACCOUNT_NAME="$(python3 -c 'import json; print(json.load(open(".azure/lab-deployment.json"))["accountName"])')"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags managedBy=foundry-lab-script lab=13-agent-orchestrations
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags managedBy=foundry-lab-script lab=13-agent-orchestrations SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create -g "$RESOURCE_GROUP" -n demo \
-  --template-file infra/resources.bicep \
+  --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 accountName="$ACCOUNT_NAME"
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" -n demo \
   --query properties.outputs.projectEndpoint.value -o tsv)"
@@ -115,23 +96,29 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RESOURCE_GROUP" 
   --query properties.outputs.deployment.value -o tsv)"
 ```
 
-Give each student a different ID. The helper saves the account name and target
-in `.azure/lab-deployment.json`; do not delete or share that state file or run
-concurrent deployments from the same folder. It rejects existing groups without
-matching state and ownership tags. Reuse the saved name on retries. If deployment
-reports `RequestConflict`, wait for the Azure operation to finish and retry
-without `--start-fresh`. Deleting a Foundry account reserves its name for 48
-hours; after deletion, use `--start-fresh --prepare-only` to rotate the name.
+For a manual clean rebuild, run `python3 cleanup.py`, then prepare with both
+`--start-fresh --prepare-only` and repeat the manual commands. Manual deployment
+outputs are read from Azure, not written to the local state; `cleanup.py` still
+tracks and deletes the prepared group.
+
+This lifecycle experiment is limited to Lab 13's script and the prepared manual
+commands above. The repository-wide `deploy.py` and direct Bicep deployments
+without `accountName` retain their existing deterministic naming behavior.
+Other labs are unchanged. Resources created using the old manual instructions
+are not adopted: inspect and delete their old group separately if necessary.
 
 ## Run one sample at a time
 
 ```bash
-dotnet run --file demo.cs -- --pattern sequential
-dotnet run --file demo.cs -- --pattern concurrent
-dotnet run --file demo.cs -- --pattern group-chat
-dotnet run --file demo.cs -- --pattern magentic
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py --pattern sequential
+python demo.py --pattern concurrent
+python demo.py --pattern group-chat
+python demo.py --pattern magentic
 # Or run all four, also the default used by the root runner:
-dotnet run --file demo.cs -- --pattern all
+python demo.py --pattern all
 ```
 
 ### Talk track
@@ -154,19 +141,19 @@ not a promise that every live run will call specialists in the same order.
 Each workflow has a five-minute local deadline; an empty/non-agent output fails.
 All four can take longer than one short presentation slot; pick one at a time.
 
-## Local validation
+## Validate, costs, and cleanup
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-dotnet run --file test_demo.cs
-dotnet run --file test_deploy_lab.cs
+az bicep lint --file infra/main.bicep
+python -m unittest discover -s . -p 'test_*.py' -v
+python3 cleanup.py
 ```
 
-Tests execute the four workflow graphs with an offline chat client.
+Tests execute the **real four framework graphs** with an offline chat client.
 They verify the sequential handoff, actual overlapping concurrent calls, bounded
 group conversation, and manager coordination of both specialists. They do not
-call Foundry.
+call Foundry or substitute local orchestration for the real builders.
 Lifecycle tests use mocked Azure commands and temporary state to verify saved
 names, retries, failure recovery, cleanup, explicit rotation, and ownership
 checks; they create no Azure resources.
@@ -175,16 +162,6 @@ Each agent/manager step incurs model usage charges. Magentic needs extra plannin
 and progress-check calls. For 403, allow presenter RBAC to propagate; for 404,
 use **projectEndpoint** and the correct deployment name. A 429 may require
 increasing quota or presenting fewer patterns, not retrying continuously.
-
-## Cleanup
-
-Run `azd down --purge` for the azd path. For the manual path, run
-`dotnet run --file cleanup.cs` from this lab folder to delete the recorded group
-and update its saved lifecycle state. If you delete the group directly with
-`az group delete --name "$RESOURCE_GROUP" --yes`, wait until it is gone, then
-run `cleanup.cs` to verify its absence and mark the saved state deleted. Before
-changing student ID or subscription, prepare the next lifecycle with
-`--start-fresh --prepare-only`.
 
 - [Sequential](https://learn.microsoft.com/agent-framework/workflows/orchestrations/sequential?pivots=programming-language-python)
 - [Concurrent](https://learn.microsoft.com/agent-framework/workflows/orchestrations/concurrent?pivots=programming-language-python)

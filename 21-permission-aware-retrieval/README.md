@@ -6,39 +6,10 @@ authenticated user/group identities. Prompt text can never supply or change ACLs
 This is application-enforced security trimming, **not** Search's native token-based
 document ACL feature, and not proof that two invented names authenticate.
 
-## .NET 10 file-based runner
-
-`demo.cs` is the primary runner; it uses Azure CLI tokens and service REST APIs, with no
-NuGet library dependencies. .NET 10 file-based C# is the lab workflow; no .NET live Azure
-validation is claimed by this README.
-
-Run from this directory. The local NuGet config keeps this package-free runner's restore
-independent of user-level package-source settings:
-
-Only `DOTNET_CLI_HOME` is redirected below; keep `HOME` unchanged so Azure CLI
-continues using the presenter's login cache (or an explicit `AZURE_CONFIG_DIR`).
-
-```sh
-mkdir -p .dotnet-home
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore test_demo.cs --configfile NuGet.Config
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build test_demo.cs --no-restore
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --help
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
-```
-
-Preflight and live-run environment variables, two real Graph-authenticated users,
-service setup, ACL checks, and cost/security limitations are the same as below. The
-offline test command never calls Azure or accepts a synthetic identity as live proof.
-
 ## Tenant prerequisites (complete before the live runner)
 
-- Azure CLI/Bicep, an Azure subscription and two different test **users
+- Python 3.10+, Azure CLI/Bicep, an Azure subscription and two different test **users
   in the same tenant**. Use synthetic documents and dedicated accounts where possible.
-- .NET 10 SDK.
 - The presenter/backend deployer needs resource creation and role-assignment rights
   (e.g. Contributor plus User Access Administrator). Register
   `Microsoft.CognitiveServices` and `Microsoft.Search` if needed.
@@ -58,19 +29,16 @@ offline test command never calls Azure or accepts a synthetic identity as live p
   direct Search access in an application relying on this filter.
 
 From this directory, establish separate sessions (these setup logins are interactive;
-the C# runner itself is not):
+`demo.py` itself is not):
 
 ```sh
-mkdir -p .dotnet-home
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet restore demo.cs --configfile NuGet.Config
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet build demo.cs --no-restore
 export AZURE_TENANT_ID=YOUR_TENANT_UUID
 az login --tenant "$AZURE_TENANT_ID"
 az account set --subscription YOUR_SUBSCRIPTION_ID
 export SECOND_AZURE_CONFIG_DIR="$PWD/.identity-b"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
+python3 demo.py --preflight
 ```
 
 Sign in as the **second** user in the second command; logging in twice as the same user
@@ -119,7 +87,7 @@ export AZURE_TENANT_ID="$(az account show --query tenantId -o tsv)"
 export SECOND_AZURE_CONFIG_DIR="$PWD/.identity-b"
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az login \
   --tenant "$AZURE_TENANT_ID" --allow-no-subscriptions --use-device-code
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight
+python3 demo.py --preflight
 ```
 
 Complete the device login yourself as the **second user**, using a private browser
@@ -205,67 +173,38 @@ sessions are process-scoped and disconnected on exit; Azure CLI logins are uncha
 
 Give the temporary password to the intended test user through an approved secure
 channel. That user must change it and complete any required MFA registration,
-then perform the separate Azure CLI login shown above and pass `dotnet run --file demo.cs -- --preflight`.
+then perform the separate Azure CLI login shown above and pass `demo.py --preflight`.
 These helpers are **not** a live two-user retrieval test. No live provisioning or
 PIM activation is performed by the offline tests. When done, deactivate the PIM role
 through the portal (or let its approved duration expire), and have an authorized
 administrator remove only the dedicated account you created.
 
-## Deploy
-
-### azd (primary)
-
-Install the Azure Developer CLI and .NET 10 SDK, then complete the two-user
-setup in [Tenant prerequisites](#tenant-prerequisites-complete-before-the-live-runner).
-From this directory, run:
-
-```sh
-azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-The preprovision hook runs the real-user preflight before creating resources;
-`AZURE_TENANT_ID` and `SECOND_AZURE_CONFIG_DIR` must be available to it. Search
-defaults to the chosen `AZURE_LOCATION`; optionally set a different region with
-`azd env set AZURE_SEARCH_LOCATION westus2` before `azd up`. After provisioning,
-run `dotnet run --file demo.cs` with the environment outputs loaded (for example,
-the POSIX shell commands above). The resource group is
-`rg-foundry-permission-aware-retrieval-<environment-name>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 21` to use the root runner.
-
-### Manual az (fallback)
-
-Run `DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore -- --preflight`
-before provisioning. It authenticates both real users and checks the optional group
-without provisioning anything or calling Search/model inference. Missing two-user
-setup produces an explicit preflight error, never a fake access proof.
+## Standalone deploy/run
 
 ```sh
 export RG=rg-lab21
 export LOCATION=eastus2
-az group create --name "$RG" --location "$LOCATION"
+az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 mkdir -p .azure
 az deployment group create --resource-group "$RG" --name lab21 \
-  --template-file infra/resources.bicep \
+  --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/outputs.json
-export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.endpoint.value -o tsv)
-export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.deployment.value -o tsv)
-export AZURE_SEARCH_ENDPOINT=$(az deployment group show -g "$RG" -n lab21 --query properties.outputs.searchEndpoint.value -o tsv)
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+export AZURE_OPENAI_ENDPOINT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["endpoint"]["value"])')
+export AZURE_OPENAI_DEPLOYMENT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["deployment"]["value"])')
+export AZURE_SEARCH_ENDPOINT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["searchEndpoint"]["value"])')
+python demo.py
 ```
 
-To select a separate Search region, add `searchLocation=westus2` to the manual
-deployment parameters.
-
-These outputs match root `deploy.cs`; it must inherit `AZURE_TENANT_ID` and
+Run `python3 demo.py --preflight` **before deployment**. This uses only the standard
+library and Azure CLI, authenticates both real users and checks the optional group,
+without provisioning anything or calling Search/model inference.
+Missing two-user setup produces an explicit preflight error, never a fake access proof.
+These outputs match root `deploy.py`; it must inherit `AZURE_TENANT_ID` and
 `SECOND_AZURE_CONFIG_DIR` and invoke this preflight before provisioning this lab.
 No project endpoint is needed.
 `endpoint` is the inference service root; the app appends `/openai/v1/`.
@@ -275,17 +214,12 @@ Search Service Contributor and
 Search Index Data Contributor for the backend presenter only. Local API-key auth is
 disabled. If 403 occurs, check identity/roles and wait for role-assignment propagation.
 
-## Run
-
-Run `DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore`
-after deployment.
-
 Default restricted access uses the **first Graph-authenticated user's object ID**,
 namespaced by tenant. For a group ACL demonstration, optionally set:
 
 ```sh
 export RESTRICTED_GROUP_ID=YOUR_EXISTING_ENTRA_GROUP_UUID
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file demo.cs --no-build --no-restore
+python demo.py
 unset RESTRICTED_GROUP_ID
 ```
 
@@ -333,20 +267,16 @@ credential and the caller's effective document access are deliberately separate.
 ## Offline tests and Bicep validation
 
 ```sh
-DOTNET_CLI_HOME="$PWD/.dotnet-home" dotnet run --file test_demo.cs --no-build --no-restore
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
+python3 -m unittest -v test_demo.py
+mkdir -p .azure
+az bicep build --file infra/main.bicep --stdout > .azure/template.json
 ```
 
-The C# offline test uses explicitly synthetic
+Offline tests need no installed SDKs or credentials. They use explicitly synthetic
 UUID fixtures to test filter construction, prompt independence, Graph authentication
-resource/tenant arguments, Graph bearer/consistency headers and origin rejection,
-Search request shape and trusted filter, group validation, public/restricted ACLs,
-extractive quote validation and Bicep region behavior. It uses mocked HTTP responses;
-it makes no Graph, Search or inference calls. **Offline fixtures are not live
-authentication or access-control proof.**
-Only an
-actual two-user cloud run can verify tenant setup and Search enforcement.
+failures/pagination, group validation, public/restricted ACLs and output quote/citation
+rejection. **Offline fixtures are not live authentication or access-control proof.**
+Only an actual two-user cloud run can verify tenant setup and Search enforcement.
 
 The provisioning helpers also have standalone offline PowerShell tests (no Graph
 module, credentials, or network access required):
@@ -355,7 +285,7 @@ module, credentials, or network access required):
 pwsh -NoProfile -File ./test_identity_setup.ps1
 ```
 
-## Costs
+## Costs and cleanup
 
 Basic Search bills continuously for one replica/partition even with an empty index.
 One run makes six short chat requests. The model is pay-per-token GlobalStandard;
@@ -371,14 +301,10 @@ process outside the account region) are workshop defaults, not a residency desig
 The app removes its unique index, but interrupted runs may leave one. Index deletion
 does not stop Search service costs: delete this lab's dedicated resource group.
 
-## Cleanup
-
-Use `azd down --purge` for the azd environment, or delete the manual resource group:
-
 ```sh
-az group delete --name "$RG" --yes
+az group delete --name "$RG" --yes --no-wait
 AZURE_CONFIG_DIR="$SECOND_AZURE_CONFIG_DIR" az logout
-rm -rf .identity-b .azure
+rm -rf .identity-b .azure .venv __pycache__
 unset SECOND_AZURE_CONFIG_DIR RESTRICTED_GROUP_ID
 ```
 

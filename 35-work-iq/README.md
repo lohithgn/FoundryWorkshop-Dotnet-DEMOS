@@ -28,8 +28,8 @@ continuation uses `previous_response_id`.
 
 ## Prerequisites and boundaries
 
-- .NET 10 SDK (for the C# file-based apps), Azure CLI, Bicep, Azure model quota,
-  and an interactive Azure user with resource creation and role-assignment permissions.
+- Python 3.10+, Azure CLI, Bicep, Azure model quota, and an interactive Azure user
+  with resource creation and role-assignment permissions.
 - Microsoft 365 users in the **same tenant** as the Foundry project. Cross-tenant
   exchange and application-only Work IQ access are unsupported.
 - Work IQ API billing with **Copilot Credits** enabled by your administrator.
@@ -50,92 +50,38 @@ processed outside the Azure compliance boundary. Review tenant policy, billing,
 regional processing and service terms before authorization. Use approved test
 accounts. Do not query real mail or files during this identity-only exercise.
 
-## C# file-based apps
+## 1. Provision the Azure infrastructure
 
-`demo.cs`, `configure_connection.cs`, and `test_demo.cs` are standalone .NET 10
-file-based apps. They have no project/solution file or NuGet dependencies. The
-root runner uses them.
-
-Python-era evidence below is historical and does not validate the .NET port;
-no .NET live Azure validation is claimed.
-
-See [Local validation](#local-validation) for the offline assertion harness.
-
-`--validate-config` only reads `.azure/deployment.json` and environment values;
-it makes no network requests and requires a deployment record. The test harness
-uses synthetic identities and temporary local test records only. For the live
-connection setup, first provision the same Entra app and deployment described
-below, then set `WORK_IQ_CLIENT_ID` and load `WORK_IQ_CLIENT_SECRET` from an
-approved secret store without echoing it:
+From the repository root:
 
 ```bash
-dotnet run --file configure_connection.cs
-dotnet run --file demo.cs
-dotnet run --file demo.cs -- --ask-only --show-consent
-dotnet run --file demo.cs -- --ask-only --resume
+python3 deploy.py --demo 35
 ```
 
-Live C# commands contact Azure/Graph/Foundry and Work IQ and may incur charges;
-they were not run as part of offline validation. The C# port uses direct REST
-calls. Native Work IQ agent creation/version readback, Responses API wire
-compatibility and the two-user live check still need validation against the
-preview service with an approved test tenant. The C# port has not been
-live-validated.
+On the **first** run without tenant setup, Azure infrastructure is deployed and
+outputs are saved, but the live phase must **fail** with a missing-connection
+error. This is not a successful Work IQ test. Complete steps 2 and 3, then rerun
+the root command to exercise the complete workflow.
 
-## Deploy
-
-### azd (primary)
-
-From this directory, create an azd environment and set the deployment location
-and the object ID of the Azure CLI user. Then deploy:
-
-```bash
-az login
-azd auth login
-azd env new work-iq
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-```
-
-azd provisions `rg-foundry-work-iq-<environment-name>` and saves its deployment
-outputs to `.azure/deployment.json` for `demo.cs`. Before using the live Work IQ
-connection, an administrator must manually provision the Work IQ service
-principal, register and configure the confidential OAuth application, grant
-tenant-wide admin consent for delegated `WorkIQAgent.Ask`, and complete the
-connection setup in [step 2](#2-administrator-configure-the-oauth-application-and-connection).
-azd does not create the OAuth application or grant consent.
-
-For the optional second user, set `AZURE_SECOND_PRINCIPAL_ID` with
-`azd env set` before provisioning.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 35`.
-
-On the **first** root-runner run without tenant setup, infrastructure is deployed
-but the live phase must **fail** with a missing-connection error. Complete steps
-2 and 3, then rerun the root command to exercise the complete workflow.
 The template creates a dedicated Foundry account, `gpt-4.1-mini`, project,
 Foundry User for the developer, and project-scoped Foundry Project Manager for
 connection administration. It does not create an OAuth app or bypass consent.
 
-### Manual az (fallback)
-
-From this lab directory:
+Alternatively, deploy manually:
 
 ```bash
-az login
-az account set --subscription "<subscription-id>"
-az group create --name rg-foundry-work-iq-demo --location eastus2
+cd 35-work-iq
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest -v
+az group create --name rg-foundry-work-iq-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 mkdir -p .azure
 az deployment group create --resource-group rg-foundry-work-iq-demo \
-  --name work-iq-demo --template-file infra/resources.bicep \
+  --name work-iq-demo --template-file infra/main.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query properties.outputs -o json > .azure/deployment.json
 ```
 
-Optionally add `secondPrincipalId="<second-user-object-id>"` to the parameters.
 The manual output-only record is supported by this lab. The root runner saves
 subscription/group metadata too. If using environment configuration instead,
 set `FOUNDRY_PROJECT_ENDPOINT`, `FOUNDRY_PROJECT_RESOURCE_ID`,
@@ -154,7 +100,7 @@ set `FOUNDRY_PROJECT_ENDPOINT`, `FOUNDRY_PROJECT_RESOURCE_ID`,
    ```bash
    export WORK_IQ_CLIENT_ID="<approved-app-client-id>"
    # Set WORK_IQ_CLIENT_SECRET from your approved secret store without echoing it.
-   dotnet run --file configure_connection.cs
+   .venv/bin/python configure_connection.py
    unset WORK_IQ_CLIENT_SECRET
    ```
 
@@ -171,7 +117,7 @@ production connection. Replacing it may require renewed user authorization.
 ## 3. Caller: authorize and test the saved agent
 
 ```bash
-dotnet run --file demo.cs
+.venv/bin/python demo.py
 ```
 
 The agent remains in project `work-iq` as **work-iq-user-agent**. A first-use
@@ -179,10 +125,10 @@ The agent remains in project `work-iq` as **work-iq-user-agent**. A first-use
 in a mode-0600 ignored state file, not printed into the deployment transcript:
 
 ```bash
-dotnet run --file demo.cs -- --ask-only --show-consent
+.venv/bin/python demo.py --ask-only --show-consent
 # Open the printed HTTPS URL yourself. Review consent and sign in as the SAME
 # account used by az login. Wait for authorization success in that window.
-dotnet run --file demo.cs -- --ask-only --resume
+.venv/bin/python demo.py --ask-only --resume
 ```
 
 Opening/closing the window alone is not evidence that consent succeeded.
@@ -216,11 +162,11 @@ use a **separate** Azure CLI configuration and the same saved agent:
 
 ```bash
 AZURE_CONFIG_DIR="$HOME/.azure-workiq-lab-second" az login --tenant "<tenant-id>"
-AZURE_CONFIG_DIR="$HOME/.azure-workiq-lab-second" dotnet run --file demo.cs -- --ask-only
-AZURE_CONFIG_DIR="$HOME/.azure-workiq-lab-second" dotnet run --file demo.cs -- --ask-only --show-consent
+AZURE_CONFIG_DIR="$HOME/.azure-workiq-lab-second" .venv/bin/python demo.py --ask-only
+AZURE_CONFIG_DIR="$HOME/.azure-workiq-lab-second" .venv/bin/python demo.py --ask-only --show-consent
 # Authorize user TWO, preferably in a separate browser profile.
-AZURE_CONFIG_DIR="$HOME/.azure-workiq-lab-second" dotnet run --file demo.cs -- --ask-only --resume
-dotnet run --file demo.cs -- --verify-isolation "<first-report-path>" "<second-report-path>"
+AZURE_CONFIG_DIR="$HOME/.azure-workiq-lab-second" .venv/bin/python demo.py --ask-only --resume
+.venv/bin/python demo.py --verify-isolation "<first-report-path>" "<second-report-path>"
 ```
 
 The comparison requires different authenticated object IDs, the **same** tenant,
@@ -231,46 +177,30 @@ new version between the two runs.
 In the Foundry portal, open this project and saved agent, sign in as each caller,
 and use the same profile question. Inspect the Work IQ/A2A trace and authorization
 prompt. Don't paste tokens into playground messages. Portal answers aren't
-automatically added to the local reports.
+automatically added to the Python reports.
 
-## Costs and current validation status
+## Costs, cleanup and current validation status
 
 Model inference and Work IQ usage incur charges. This lab has no Function,
 Search, database, or continuously running compute plan. Azure resources and the
 agent intentionally remain for the presentation.
 
-Separately revoke
+```bash
+az group delete --name rg-foundry-work-iq-demo --yes
+```
+
+The repository cleanup script discovers lab 35 automatically. Separately revoke
 this lab's OAuth application consent and delete a dedicated lab app/secret when
 no longer needed, **only if your administrator confirms it is not shared**.
 Deleting a resource group does not remove Entra apps, Copilot billing policies,
 or local Azure CLI sign-ins. Remove the named private consent/report files when
 no longer needed; never delete your normal Azure CLI configuration.
 
-**Historical Python status — 2026-10-27 (pre-migration Python harness; not .NET
-evidence): Work IQ and two-user verification BLOCKED.** Azure
+**Status — 2026-10-27: Work IQ and two-user verification BLOCKED.** Azure
 deployment and saved-agent readback passed, but the live OAuth connection failed
 and administrator setup, billing confirmation and individual user sign-in were
 unavailable. See [the verification log](../tests.md). Neither offline mocks,
 successful deployment nor a model-only response count as a live Work IQ pass.
-
-## Local validation
-
-From this lab directory:
-
-```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-dotnet run --file test_demo.cs
-```
-
-## Cleanup
-
-Run `azd down --purge` for the azd environment, or delete the dedicated manual
-resource group:
-
-```bash
-az group delete --name rg-foundry-work-iq-demo --yes
-```
 
 References:
 [native Work IQ](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/work-iq),

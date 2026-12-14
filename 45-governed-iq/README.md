@@ -1,10 +1,6 @@
 # 45 — Permission-native Foundry IQ + Fabric IQ
 
-> .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
-
-> **Historical Python full-lab status: BLOCKED.** Native Blob permission checks passed,
+> **Current full-lab status: BLOCKED.** Native Blob permission checks passed,
 > but no second real user or enabled/licensed synthetic Fabric environment was
 > available. Omitted identity is not a second-user test.
 
@@ -19,9 +15,9 @@ Two **native** integrations, using synthetic data only:
   This is an actual Fabric IQ data-agent integration, not a local CSV query or an
   invented ontology API. The CSV is solely the synthetic provisioning asset.
 
-## Prerequisites
+## Deploy and run
 
-The .NET 10 SDK, Azure CLI/Bicep, signed-in Entra user with resource/role-assignment
+Python 3.11+, Azure CLI/Bicep, signed-in Entra user with resource/role-assignment
 rights, supported model quota, and permission-filter preview availability.
 Defaults: Foundry eastus2, Search westus2. Basic Search bills while idle; LRS
 storage and chat/embedding usage also incur charges. Chat capacity **5** and
@@ -29,80 +25,35 @@ embedding capacity **1** are throughput allocations, not prepaid PTUs or spendin
 caps; no Fabric capacity is purchased automatically. Chat capacity 5 avoids
 throttling two ~900-token permission probes.
 
-The Fabric data-agent smoke test requires a separately provisioned Fabric
-capacity and an administrator-approved synthetic workspace and data agent.
-The two-real-user test also requires a second, separately signed-in Entra user
-with access configured as described below. Neither deployment path creates these
-prerequisites or their permissions; those portions remain blocked until prepared.
-
-## Deploy
-
-### azd (primary)
-
-From this lab directory, sign in and configure the deployment:
+From the repository root (runtime outputs are mapped/loaded automatically):
 
 ```bash
-az login
-azd auth login
-azd env new demo
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
+python3 deploy.py --demo 45
 ```
 
-This creates `rg-foundry-governed-iq-demo` and the postprovision hook writes
-`.azure/deployment.json`. The demo requires a group name ending in
-`-governed-iq-demo`, so use the `demo` environment. Search defaults to `westus2`; override
-it before provisioning with `azd env set AZURE_SEARCH_LOCATION <region>`, or
-set `searchLocation=<region>` in the manual command below.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 45`.
-
-### Manual az (fallback)
-
-From this lab directory:
+Standalone:
 
 ```bash
-az account set --subscription "<subscription-id>"
-RESOURCE_GROUP="rg-foundry-governed-iq-demo"
-mkdir -p .azure
-az group create --name "$RESOURCE_GROUP" --location eastus2
-az deployment group create --resource-group "$RESOURCE_GROUP" --template-file infra/resources.bicep \
-  --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" searchLocation=westus2 \
-  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+python3 -m venv 45-governed-iq/.venv
+45-governed-iq/.venv/bin/pip install -r 45-governed-iq/requirements.txt
+45-governed-iq/.venv/bin/python 45-governed-iq/deploy_lab.py --infra-only
+cd 45-governed-iq
+.venv/bin/python -m unittest -v
+.venv/bin/python demo.py
 ```
 
-The standalone `deploy_lab.cs` helper is also available; it creates and records
-its own group in `.azure/lab-deployment.json` and refuses unrecorded or unowned
-groups and subscription/target changes. `--infra-only` deploys billable resources
-without running live gates; do not pre-create its group.
-
-## Local validation
+The standalone wrapper creates the group itself and records
+`.azure/lab-deployment.json`; existing groups must match both that record and its
+`managedBy`/`lab` ownership tags. It refuses unrecorded/unowned groups and
+subscription/target changes. `--infra-only` deploys without running live gates.
+Fresh default is the requested RG; a previously recorded owned target is retained.
+Equivalent tagged RG command (reference, **not a pre-create step for the wrapper**):
 
 ```bash
-az bicep build --file infra/main.bicep
-az bicep build --file infra/resources.bicep
-dotnet run --file test_demo.cs
-dotnet run --file test_azd.cs
+az group create --name rg-foundry-governed-iq-demo --location eastus2 --tags managedBy=foundry-lab-script lab=45-governed-iq SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 ```
 
-Offline transport checks cover Search API-version query parameters, JSON content
-types, caller-supplied Blob content types and agent-scoped Fabric invocations.
-Blob bearer reads send an explicit service version; ARM Fabric capacity probes
-use the subscription in the configured project resource ID, not a fixed tenant's
-historical deployment.
-
-## Run
-
-After confirming subscription, location, user permissions, and charges, run:
-
-```bash
-dotnet run --file demo.cs
-```
-
-`infra/resources.bicep` requires `location` and `principalId` (**User** object ID from
+`infra/main.bicep` requires `location` and `principalId` (**User** object ID from
 `az ad signed-in-user show --query id -o tsv`). Outputs: `endpoint`, `deployment`,
 `projectEndpoint`, `projectResourceId`, `embeddingDeployment`, `storageEndpoint`,
 `storageResourceId`, `containerResourceId`, `searchEndpoint`, `searchResourceId`,
@@ -160,14 +111,13 @@ no stored keys, tokens, OAuth secrets, or broad directory changes.
 
 ## Cleanup
 
-Basic Search continues billing when idle; stopping the app does not remove Search,
+Basic Search continues billing when idle; stopping Python does not remove Search,
 Storage, the knowledge source or the persistent Fabric-tool agent. Confirm the
-actual group and subscription (a recorded/custom target can differ). Use
-`azd down --purge` for the azd environment, or set `RESOURCE_GROUP` to the
-dedicated manual or standalone-helper group and run:
+actual group in `.azure/deployment.json` (a recorded/custom target can differ),
+then delete only this lab's dedicated group:
 
 ```bash
-az group delete --name "$RESOURCE_GROUP" --yes
+az group delete --name rg-foundry-governed-iq-demo --yes --no-wait
 ```
 
 Azure RG deletion does **not** remove Fabric workspaces, semantic models, data
@@ -178,7 +128,7 @@ dedicated profile when finished. Local ignored evidence remains.
 
 ## Current facts and boundaries
 
-Contract facts were historically checked against official Learn and Python SDK `azure-ai-projects==2.7.0`:
+Verified against official Learn and installed `azure-ai-projects==2.7.0`:
 
 * [Blob native RBAC ingestion](https://learn.microsoft.com/azure/search/search-blob-indexer-role-based-access)
 * [Query-time source identity enforcement](https://learn.microsoft.com/azure/search/search-query-access-control-rbac-enforcement)
@@ -189,11 +139,13 @@ Contract facts were historically checked against official Learn and Python SDK `
 Search preview API `2026-08-01-preview`; no SharePoint app registration is needed
 for this Blob-native variant. Container RBAC is the supported source permission
 model, not arbitrary per-document ACL emulation. Group synchronization and
-revocation can have propagation delays.
+revocation can have propagation delays. Pylance transport was unavailable during
+implementation; installed SDK inspection, syntax compilation and unittest are the
+verification fallback. See ignored live report for the exact current execution.
 
-## Historical Python live verification — 2026-11-03
+## Live verification — 2026-11-03
 
-**Historical Python results:** 18 offline tests, Bicep build/lint, and ARM deployment passed in
+**18 offline tests PASS**, Bicep build/lint PASS, and actual ARM deployment PASS in
 `rg-foundry-governed-iq-demo` (Foundry eastus2 / Search westus2).
 Native managed source permission synchronization, successful indexing, real
 authorized source read **200**, protected knowledge-base retrieval **1 reference**,
@@ -201,9 +153,9 @@ and genuinely omitted query-source identity denial all **PASS**.
 RBAC/source authorization caches needed propagation during setup; no elevated
 read or application filter was used to establish retrieval success.
 
-The full Python lab remained **BLOCKED**: no secondary signed-in CLI user was configured; Fabric
+Full lab remains **BLOCKED**: no secondary signed-in CLI user is configured; Fabric
 and Power BI token probes both returned **AADSTS500014** (tenant service principal
 disabled), ARM returned **zero Fabric capacities**, and designated synthetic Fabric
-workspace/data-agent IDs were absent. No Fabric tool query or two-user success was
-claimed. This is not .NET live validation. Exact historical evidence is retained in `.azure/live-report.json` and
+workspace/data-agent IDs are absent. No Fabric tool query or two-user success is
+claimed. Exact evidence is retained in `.azure/live-report.json` and
 `.azure/fabric-preflight.json`.

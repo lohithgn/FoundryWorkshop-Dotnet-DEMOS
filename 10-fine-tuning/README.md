@@ -1,56 +1,5 @@
 # Supervised fine-tuning: classification and Polish domain knowledge
 
-## .NET 10 file-based apps
-
-> .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
-
-Run the C# entry points from this folder; each is a .NET 10 file-based app and
-has no project or solution:
-
-```bash
-dotnet restore demo.cs
-dotnet build demo.cs
-dotnet restore polish_demo.cs
-dotnet build polish_demo.cs
-dotnet restore test_demo.cs
-dotnet build test_demo.cs
-dotnet restore test_polish_demo.cs
-dotnet build test_polish_demo.cs
-dotnet run --file test_demo.cs
-dotnet run --file demo.cs -- --help
-dotnet run --file demo.cs -- --job-id "<job-id>" --wait
-dotnet run --file polish_demo.cs -- --help
-dotnet run --file polish_demo.cs -- --stage prepare --output .azure/my-polish-run
-dotnet run --file polish_demo.cs -- --stage compare --output .azure/my-polish-run
-```
-
-Set `AZURE_OPENAI_ENDPOINT` and authenticate with `az login` before running the
-managed demo. Running without `--job-id` uploads the training file and submits a
-new **paid** job. Provisioning creates billable Azure resources; do not run the
-live demo without authorization and quota. The offline
-regression harnesses need no Azure credentials:
-
-```bash
-dotnet run --file test_demo.cs
-dotnet run --file test_polish_demo.cs
-```
-
-The managed C# path is covered by offline tests only; historic Python live
-training results below are not evidence that the C# path has been live-validated.
-
-**Polish MLX packaging blocker:** The .NET 10 `Itexoft.MLX` binding exposes MLX
-array/C APIs but not the `mlx-lm` model loader, Phi tokenizer/chat-template
-generation, or `mlx_lm.lora` trainer required by this example. The C# app
-faithfully implements offline data validation, scoring, preparation, manifest
-verification, and report comparison; `baseline`, `train`, and `evaluate` fail
-visibly with this native API blocker. It does not invoke Python or fabricate
-inference/training results. The historical local MLX results below were
-produced by the former Python app, not the C# app. Offline comparison
-requires actual baseline, training, and tuned reports (for example, retained
-experiment evidence); `prepare` alone does not produce them.
-
 This lab has two independent examples:
 
 1. **Managed Azure classification:** the original tiny support-ticket example,
@@ -75,7 +24,7 @@ each poll. Use `--report <path>` to choose a different report location.
 
 ## Deploy
 
-Requires the .NET 10 SDK, Azure CLI with Bicep, an Azure user with resource creation
+Requires Python 3.10+, Azure CLI with Bicep, an Azure user with resource creation
 and role-assignment permissions, fine-tuning access/quota, and a supported Global
 training region for the model. Check the official matrix before presenting.
 East US 2 is a supported Global training region in the referenced documentation;
@@ -84,41 +33,7 @@ Standard fine-tuned inference has a different regional matrix.
 The template creates one keyless Foundry account, a base `gpt-4.1-mini`
 (`2025-04-14`, Global Standard) deployment for optional comparison, and presenter
 Foundry User RBAC. Training uses the **model ID**, not this deployment name.
-`demo.cs` submits the data-plane job; Bicep provisions its prerequisites.
-
-### azd (primary)
-
-From this folder, with the Azure Developer CLI, Azure CLI, and .NET 10 SDK
-installed, authenticate and select a subscription, then provision the lab:
-
-```bash
-az login
-azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-```
-
-azd provisions infrastructure only; it does **not** submit a fine-tuning job.
-After provisioning, load the outputs and explicitly run the managed demo when
-you are ready to start a **paid** job:
-
-```bash
-set -a
-eval "$(azd env get-values)"
-set +a
-dotnet run --file demo.cs --
-```
-
-Use `--job-id "<job-id>"` to inspect an existing job without submitting another.
-The resource group is `rg-foundry-fine-tuning-<environment-name>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 10`.
-
-### Manual az (fallback)
+Python submits the data-plane job; Bicep provisions its prerequisites.
 
 Run from this folder:
 
@@ -128,9 +43,9 @@ az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RESOURCE_GROUP="rg-foundry-fine-tuning-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2
+az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
-  --template-file infra/resources.bicep \
+  --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
   -n demo --query properties.outputs.endpoint.value -o tsv)"
@@ -139,9 +54,12 @@ export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RESOURCE_GROUP" \
 ## Run and present
 
 ```bash
-dotnet run --file demo.cs --                              # Submits a NEW paid job
-dotnet run --file demo.cs -- --job-id "<job-id>"          # Only inspect an existing job
-dotnet run --file demo.cs -- --job-id "<job-id>" --wait
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py                      # Submits a NEW paid job
+python demo.py --job-id "<job-id>"   # Only inspect an existing job
+python demo.py --job-id "<job-id>" --wait
 ```
 
 Show the JSONL messages, one-epoch supervised method, returned job ID/status, and
@@ -160,13 +78,12 @@ top-level `model`, `training_file`, and supervised `method`; it does not add a
 `fineTuningJob` wrapper. A live corrected submission was accepted with
 `trainingType: "globalStandard"` in the returned job.
 
-### Completed paid training on 2026-10-26 (historical Python evidence)
+### Completed paid training on 2026-10-26
 
-This run used the former Python app; it is not .NET live validation.
 The real one-epoch job succeeded in East US 2 under
 `rg-foundry-fine-tuning-demo`. Independent Azure readback confirmed exactly one
 paid job, no training error, **663 trained tokens**, and a nonempty results file.
-All seven local Python regression tests and Bicep build/lint passed.
+All seven local regression tests and Bicep build/lint passed.
 
 | Evidence | Retained value |
 | --- | --- |
@@ -185,7 +102,7 @@ continued; resuming the same job did not create another paid job.
 With the endpoint set as above, inspect the completed job without resubmission:
 
 ```bash
-dotnet run --file demo.cs -- --job-id ftjob-1f5660c4acff48438874163995f91d99 --wait
+python demo.py --job-id ftjob-1f5660c4acff48438874163995f91d99 --wait
 ```
 
 The final job/model JSON is in `.azure/fine-tuning-job.json`. Independent
@@ -209,31 +126,30 @@ az cognitiveservices account deployment create -g "$RESOURCE_GROUP" -n "$ACCOUNT
   --sku-name GlobalStandard --sku-capacity 1
 ```
 
-Then send a chat completion to that deployment with the same Entra ID
-authentication as `demo.cs` (OpenAI v1 `chat/completions`, `model` set to the
-deployment name). For example, with Azure CLI:
+Then use the same authenticated OpenAI v1 client pattern as `demo.py`:
 
-```bash
-TOKEN="$(az account get-access-token --scope https://cognitiveservices.azure.com/.default --query accessToken -o tsv)"
-curl -sS "${AZURE_OPENAI_ENDPOINT%/}/openai/v1/chat/completions" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"model":"workshop-tuned","messages":[{"role":"system","content":"Classify the support ticket. Reply with exactly BILLING, TECHNICAL, or ACCOUNT."},{"role":"user","content":"Could you help me recover access to my profile?"}]}'
+```python
+response = client.chat.completions.create(
+    model="workshop-tuned",
+    messages=[
+        {"role": "system", "content": "Classify the support ticket. Reply with exactly BILLING, TECHNICAL, or ACCOUNT."},
+        {"role": "user", "content": "Could you help me recover access to my profile?"},
+    ],
+)
+print(response.choices[0].message.content)
 ```
+
+This snippet belongs inside the existing client context. Deployment availability,
 quota, and hosting charges are separate from training. This optional deployment
 is deliberately not created before a trained model exists.
 
-## Local validation
+## Validate, costs, and cleanup
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
-dotnet run --file test_demo.cs
-dotnet run --file test_polish_demo.cs
+python -m unittest discover -s . -p 'test_*.py' -v
 ```
-
-## Costs and troubleshooting
 
 Every run **without `--job-id` submits a new billable job**, including reruns of
 the root all-demo runner. Files/jobs remain on the account for inspection.
@@ -242,15 +158,13 @@ or training-region error requires checking fine-tuning access, not changing the
 inference deployment name. Failed/cancelled jobs and polling timeouts exit nonzero.
 Stopping the local process does not cancel cloud training.
 
-## Cleanup
+To cancel a still-running job before deleting the dedicated group, use
+`client.fine_tuning.jobs.cancel("<job-id>")` in the authenticated client context.
+Then delete the group (including any optional trained deployment):
 
-To cancel a still-running job before deleting the dedicated group, send an
-authenticated `POST` to
-`${AZURE_OPENAI_ENDPOINT%/}/openai/v1/fine_tuning/jobs/<job-id>/cancel`
-(same bearer token as above).
-Then use `azd down --purge` for the azd environment, or
-`az group delete --name "$RESOURCE_GROUP" --yes` for the manual group
-(including any optional trained deployment).
+```bash
+az group delete --name "$RESOURCE_GROUP" --yes
+```
 
 - [Supervised fine-tuning API and workflow](https://learn.microsoft.com/azure/foundry/openai/how-to/fine-tuning)
 - [Supported training/deployment regions and costs](https://learn.microsoft.com/azure/foundry/fine-tuning/overview)
@@ -273,22 +187,22 @@ summaries, with source URLs from UNESCO, WIPO, Poland's agriculture ministry,
 and cultural/food references. Questions and answers are in **English** to
 isolate factual recall rather than Polish-language fluency.
 
-### Run the experiment
+### Run the complete experiment
 
-The historical experiment below was run with the former Python/MLX app on an
-Apple silicon Mac (Python 3.13, M5 Pro, 48 GB RAM; MLX reported about
-**3.11 GB peak training memory**). No Azure credentials or paid service were
-used; the model was downloaded from Hugging Face, training data and inference
-remained local, and remote model code was disabled.
-
-The .NET 10 app implements the offline stages only. `baseline`, `train`, and
-`evaluate` (and therefore `all`) currently fail visibly with the MLX packaging
-blocker described at the top of this README.
+Requires an Apple silicon Mac, a compatible MLX/macOS/Python installation,
+internet for the first public-model download, and several GB of free disk/RAM.
+Tested with Python 3.13 on an M5 Pro with 48 GB RAM; MLX reported about
+**3.11 GB peak training memory**. No Azure credentials or paid service are used.
+The model is downloaded from Hugging Face; training data and inference remain
+local. Python remote model code is disabled.
 
 From this lab folder, use a fresh output directory:
 
 ```bash
-dotnet run --file polish_demo.cs -- --stage all --output .azure/my-polish-run
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt -r requirements-polish.txt
+python polish_demo.py --stage all --output .azure/my-polish-run
 ```
 
 This freezes inputs, runs the **unadapted baseline first**, trains, evaluates
@@ -300,11 +214,11 @@ not declare success merely because training loss decreases.
 For individual stages or an interrupted run:
 
 ```bash
-dotnet run --file polish_demo.cs -- --stage prepare  --output .azure/my-polish-run
-dotnet run --file polish_demo.cs -- --stage baseline --output .azure/my-polish-run
-dotnet run --file polish_demo.cs -- --stage train    --output .azure/my-polish-run
-dotnet run --file polish_demo.cs -- --stage evaluate --output .azure/my-polish-run
-dotnet run --file polish_demo.cs -- --stage compare  --output .azure/my-polish-run
+python polish_demo.py --stage prepare  --output .azure/my-polish-run
+python polish_demo.py --stage baseline --output .azure/my-polish-run
+python polish_demo.py --stage train    --output .azure/my-polish-run
+python polish_demo.py --stage evaluate --output .azure/my-polish-run
+python polish_demo.py --stage compare  --output .azure/my-polish-run
 ```
 
 Do not run `prepare` again after `all`. Completed generation/training stages
@@ -332,10 +246,9 @@ new run rather than mixing incompatible reports.
   rubric details, adapter hash and training log. The base weights are frozen;
   approximately **3.146 million parameters (0.082%)** are trained.
 
-### Verified results: 2026-11-05 (historical Python/MLX evidence)
+### Verified results: 2026-11-05
 
-Real training and inference completed locally with the former Python app; this
-is not validation of the .NET port. A fresh, one-command end-to-end
+Real training and inference completed locally. A fresh, one-command end-to-end
 repeat produced **identical final answers** to the staged run. On this machine,
 the final training took about **22 seconds** after downloading/loading the
 model; the initial model download took about six minutes. These are observations,
@@ -396,9 +309,7 @@ Checked-in evidence, without model weights:
 The verified local adapter remains in
 `.azure/polish-final/adapters/adapters.safetensors` (about 12 MB), with the
 configuration alongside it. Base weights remain in the Hugging Face cache.
-The adapter alone is not a standalone model; load the same pinned base. Because
-no .NET MLX model loader exists (see the packaging blocker above), reuse it with
-the upstream Python `mlx-lm` library:
+The adapter alone is not a standalone model; load the same pinned base:
 
 ```python
 from mlx_lm import generate, load
@@ -425,13 +336,12 @@ Do not delete the verified adapter if it is needed for a live presentation.
 Local cleanup is limited to the particular run directory you created; there
 is no hosted endpoint or Azure resource to stop for this example.
 
-Run the offline .NET regression harnesses (MLX is not required). Historically,
-the former Python suite reported **21 tests passed**, including recomputation of
-retained results and audit/transcript integrity checks:
+Run the combined offline regression suite: **21 tests passed**, including
+recomputation of retained results and audit/transcript integrity checks.
+MLX is not required for these tests:
 
 ```bash
-dotnet run --file test_demo.cs
-dotnet run --file test_polish_demo.cs
+python -m unittest discover -s . -p 'test_*.py' -v
 ```
 
 This is a toy domain-adaptation exercise. For production factual knowledge,

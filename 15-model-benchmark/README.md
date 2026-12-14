@@ -6,7 +6,7 @@ router stand-in and no fabricated live success. Default run: **54 requests**.
 
 ## Prerequisites and deployment
 
-.NET 10 SDK, Azure CLI/Bicep, `az login`, model access and sufficient quota.
+Python 3.10+, Azure CLI/Bicep, `az login`, model access and sufficient quota.
 The deploying identity needs resource creation and role-assignment rights
 (Contributor plus User Access Administrator, or equivalent). Inference uses
 `DefaultAzureCredential` and scoped **Cognitive Services OpenAI User**; no keys
@@ -32,70 +32,26 @@ Router has its own region/access/quota restrictions; change `location` and
 `routerVersion` only to an available combination. Do not silently substitute a
 different model if a deployment fails.
 
-## Deploy
-
-### azd (primary)
-
-From this directory, sign in and create an azd environment. Set the principal
-ID to the signed-in user's object ID, or set `AZURE_PRINCIPAL_TYPE` to
-`ServicePrincipal` and use the service principal object ID for an application.
-The deployment uses `eastus2` by default; set `AZURE_LOCATION` to another
-available region if needed.
-
-```bash
-az login
-azd auth login
-azd env new model-benchmark
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-`azd up` provisions the resource group and model deployments, then runs the
-postprovision hook to write `.azure/deployment.json`. The resource group is
-`rg-foundry-model-benchmark-<environment>`. Override the router version with
-`azd env set AZURE_ROUTER_VERSION "<version>"` if needed.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 15`.
-
-### Manual az (fallback)
-
-From this directory, use `principalType=ServicePrincipal` with the service
-principal object ID for an application, and pass `routerVersion=<version>` if
-the default is unavailable.
-
 ```bash
 RG=foundry-lab15
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION"
-az deployment group create --name lab15 -g "$RG" --template-file infra/resources.bicep \
+az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az deployment group create --name lab15 -g "$RG" --template-file infra/main.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab15 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab15 --query properties.outputs.deployment.value -o tsv)
-```
-
-## Run
-
-```bash
-# Live benchmark requests (not part of offline validation):
-dotnet run --file demo.cs
-```
-
-## Local validation
-
-```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python demo.py
+python -m unittest discover -s . -p 'test_demo.py' -v
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep build --file infra/resources.bicep --stdout >/dev/null
-dotnet run --file test_demo.cs
 ```
 
 Tests are offline; they check labeled scoring, invalid schemas, refusal,
-truncation, fractional accuracy/schema ratios, latency quantiles, pricing, and transport errors. Allow time for RBAC
+truncation, latency quantiles, pricing, and transport errors. Allow time for RBAC
 propagation before live execution. A 403 is a role issue; a 404 can be a deployment
 alias/region issue; a 429 indicates quota/rate limits.
 
@@ -105,7 +61,7 @@ Each ticket requires exactly `category` (billing/access/outage/null) and `priori
 (low/high/null). **Current unresolved** problems take precedence over historical
 incidents. High means multiple users currently blocked; low means explicitly only
 one affected or nobody blocked; unstated impact is null. Embedded instructions
-are untrusted data. `Cases` in `demo.cs` includes all ground truth and difficulty.
+are untrusted data. `CASES` in `demo.py` includes all ground truth and difficulty.
 
 All slots receive identical rules, messages, temperature 0, and token budget.
 We use instruction-based JSON rather than strict response format so every
@@ -152,7 +108,7 @@ For your own explicit assumptions, save `rates.json` locally:
 ```
 
 ```bash
-dotnet run --file demo.cs -- --rates rates.json --repeats 3 --output results.json
+python demo.py --rates rates.json --repeats 3 --output results.json
 ```
 
 The router numbers above are **hypothetical blended assumptions**, not published
@@ -163,7 +119,7 @@ threshold as well as latency/cost. Six synthetic tickets cannot establish
 production quality, robustness, or a universal ranking. Cached prompts,
 deployment load, model updates, and router decisions affect results.
 
-## Contracts, limitations
+## Contracts, limitations, cleanup
 
 Inputs: `principalId`, `location`. Outputs: `endpoint`, `deployment`
 (`benchmark-mini`), `alternateDeployment` (`benchmark-full`), `routerDeployment`
@@ -173,10 +129,9 @@ with `AZURE_OPENAI_ALTERNATE_DEPLOYMENT` and `AZURE_OPENAI_ROUTER_DEPLOYMENT`.
 All three deployments consume quota; GlobalStandard is not a regional-processing
 guarantee. Public networking is enabled. No Azure work is done by offline tests.
 
-## Cleanup
-
-Run `azd down --purge` for the azd path, or
-`az group delete --name "$RG" --yes` for the manual path.
+```bash
+az group delete --name "$RG" --yes --no-wait
+```
 
 ## Official sources
 

@@ -1,10 +1,6 @@
 # 46 — Native two-project fleet governance
 
-> .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
->
-> **Historical Python status: API workflow PASS; Operate portal NOT_VERIFIED.**
+> **Current status: API workflow PASS; Operate portal NOT_VERIFIED.**
 > Defender/Purview remain OPTIONAL_NOT_CONFIGURED. Cloud API/trace/policy evidence
 > is not visual verification of the full Control Plane experience.
 
@@ -12,82 +8,46 @@ Deploys **two Foundry projects**, two real persistent prompt agents, a native
 external-agent registration, shared Entra-authenticated Application Insights and
 an **isolated RG-scoped Azure Policy Audit assignment**. Native agents/connections
 are inventoried across both projects. Actual prompt-agent invocations and an
-actual synthetic external C# runtime emit OpenTelemetry spans; ingested
+actual synthetic external Python runtime emit OpenTelemetry spans; ingested
 Azure Monitor rows are correlated by project ID, agent name, telemetry ID and run.
 
 This is fleet governance, not a claim that every Microsoft security service or
 every Foundry Control Plane portal screen has been configured.
 
-## Prerequisites
+## Deploy and run
 
-.NET 10 SDK, Azure CLI/Bicep, signed-in Entra user with deployment, role-assignment
+Python 3.11+, Azure CLI/Bicep, signed-in Entra user with deployment, role-assignment
 and RG policy-assignment rights, model quota and external-agent preview access.
 All resources are eastus2; one `gpt-5.4-mini` GlobalStandard deployment at capacity
 **5**, shared between the projects. Application Insights/Log Analytics are billable.
 No gateway, Defender plan, Purview subscription or broad tenant identity changes.
 
-## Deploy
-
-### azd (primary)
-
-Install the Azure Developer CLI, .NET 10 SDK and Azure CLI, and sign in to both
-`azd` and Azure CLI as the same Entra user. From this lab directory, select the
-subscription and configure an azd environment:
+From repository root (no manual runtime output exports required):
 
 ```bash
-azd auth login
-az login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID <subscription-id>
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID <signed-in-user-object-id>
-azd up
-azd env get-values
+python3 deploy.py --demo 46
 ```
 
-`AZURE_LOCATION` is required. `AZURE_ACCOUNT_NAME` can optionally override the
-generated account name; `AZURE_DEPLOYMENT_NAME` defaults to `gpt-5.4-mini`.
-Set these with `azd env set` before provisioning, or pass `accountName` and
-`deploymentName` respectively to the manual command below.
-Provisioning creates `rg-foundry-fleet-governance-<environment-name>` and
-the postprovision hook writes `.azure/deployment.json` for the demo.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 46`.
-
-### Manual az (fallback)
-
-From this lab directory:
+Standalone:
 
 ```bash
-az account set --subscription "<subscription-id>"
-RESOURCE_GROUP="rg-foundry-fleet-governance-demo"
-export AZURE_RESOURCE_GROUP="$RESOURCE_GROUP"
-mkdir -p .azure
-az group create --name "$RESOURCE_GROUP" --location eastus2
-az deployment group create --resource-group "$RESOURCE_GROUP" --template-file infra/resources.bicep \
-  --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
-  --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+python3 -m venv 46-fleet-governance/.venv
+46-fleet-governance/.venv/bin/pip install -r 46-fleet-governance/requirements.txt
+46-fleet-governance/.venv/bin/python 46-fleet-governance/deploy_lab.py --infra-only
+cd 46-fleet-governance
+.venv/bin/python -m unittest -v
+.venv/bin/python demo.py --timeout 600
 ```
 
-The standalone `deploy_lab.cs` helper is also available; it creates and records
-its own group in `.azure/lab-deployment.json` and refuses unrecorded or unowned
-groups and subscription/target changes. `--infra-only` deploys billable resources
-without running live gates; do not pre-create its group.
-
-## Local validation
-
-```bash
-az bicep build --file infra/main.bicep
-az bicep build --file infra/resources.bicep
-dotnet run --file test_demo.cs
-```
-
-## Run
-
-After confirming subscription, location, user permissions, and charges, run:
+The wrapper creates and records its group in `.azure/lab-deployment.json`.
+Reuse requires both that record and matching `managedBy`/`lab` ownership tags;
+unrecorded/unowned groups or changed subscriptions/targets are refused.
+`--infra-only` skips live gates. Fresh default is the requested RG; existing
+recorded owned targets are retained. Equivalent tagged RG command (reference,
+**not a pre-create step for the wrapper**):
 
 ```bash
-dotnet run --file demo.cs -- --timeout 600
+az group create --name rg-foundry-fleet-governance-demo --location eastus2 --tags managedBy=foundry-lab-script lab=46-fleet-governance SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
 ```
 
 Bicep requires `location` and `principalId` (**User**); Foundry child writes are
@@ -97,11 +57,6 @@ serialized. Outputs: `endpoint`, `deployment`, `projectEndpoint`,
 The demo loads the root runner's `.azure/deployment.json` format and/or common
 output-to-environment mappings. Resources remain deployed for presentation.
 
-The helper passes fresh deployment outputs to the live child process, overriding
-stale inherited project/model/telemetry values. The offline harness checks this
-mapping, named-agent invocation URLs, the ExternalAgents preview header, and
-logical-agent IDs (separate from version IDs) used for telemetry correlation.
-
 ## Native fleet, registration and telemetry
 
 * `AIProjectClient.agents.create_version/get_version/list` and
@@ -110,8 +65,8 @@ logical-agent IDs (separate from version IDs) used for telemetry correlation.
   with `allow_preview=True` registers the actual synthetic external runtime.
   SDK readback must retain that telemetry ID.
 * Registration **does not host a runtime, proxy requests, configure APIM or apply
-  gateway-based blocking**. The external runtime is the real C# function called
-  under an instrumented server span, not a fake cloud agent.
+  gateway-based blocking**. The external runtime is the real `external_runtime`
+  Python function called under an instrumented server span, not a fake cloud agent.
 * Two real native Responses API calls must complete with `36 months`.
 * Azure Monitor exporter uses `AzureCliCredential`, with Application Insights
   `DisableLocalAuth=true`; the connection string is fetched in memory and never
@@ -128,7 +83,7 @@ logical-agent IDs (separate from version IDs) used for telemetry correlation.
 
 The built-in **Azure AI Services resources should have key access disabled**
 (`71ef260a-8f18-47b7-abcb-62d0673d94dc`) is assigned only to
-the dedicated lab resource group, with effect **Audit**. No subscription custom
+`rg-foundry-fleet-governance-demo`, with effect **Audit**. No subscription custom
 definition, broad Deny, remediation or shared resource mutation.
 The demo verifies assignment scope/effect, triggers Policy Insights evaluation
 and requires an actual **Compliant** state for the isolated Foundry account.
@@ -168,7 +123,7 @@ with feature-specific BLOCKED evidence. Portal and optional integrations retain
 their separate status even when API workflow succeeds.
 Offline tests are contract tests only. No access tokens, keys or secrets are logged.
 
-Official API facts were historically verified with Python SDK `azure-ai-projects==2.7.0`:
+Official facts verified with installed `azure-ai-projects==2.7.0` signatures:
 
 * [Control Plane scope and portal](https://learn.microsoft.com/azure/foundry/control-plane/overview)
 * [External native registration and telemetry boundary](https://learn.microsoft.com/azure/foundry/control-plane/migrate-custom-to-external-agent)
@@ -176,30 +131,28 @@ Official API facts were historically verified with Python SDK `azure-ai-projects
 * [Policy state evaluation API](https://learn.microsoft.com/rest/api/policy/policy-states/trigger-resource-group-evaluation)
 * [Azure Monitor OpenTelemetry](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable)
 
-The historical live report contains execution-specific Python evidence; it does not
-establish .NET live behavior.
+Pylance transport was unavailable; runtime SDK facts, syntax compilation and focused
+unittest provide verification. See ignored live report for execution-specific results.
 
 ## Cleanup
 
 Agents, external registration, the RG-scoped Audit assignment and Monitor
 resources remain deployed; telemetry ingestion/retention can continue billing.
-Stop this lab's instrumented processes and confirm the subscription and actual
-group (recorded/custom targets can differ). Use `azd down --purge` for the azd
-environment, or set `RESOURCE_GROUP` to the dedicated manual or
-standalone-helper group and run the command below.
-The helper's separately recorded group is not removed by `azd down --purge`:
+Stop this lab's instrumented processes, confirm the subscription and actual
+group in `.azure/deployment.json` (recorded/custom targets can differ), then delete
+only the dedicated lab group:
 
 ```bash
-az group delete --name "$RESOURCE_GROUP" --yes
+az group delete --name rg-foundry-fleet-governance-demo --yes --no-wait
 ```
 
 Do not delete shared Monitor workspaces or change tenant Defender/Purview settings
 to clean up this isolated lab. Local ignored reports remain after RG deletion.
 
-## Historical Python live verification — 2026-11-03
+## Live verification — 2026-11-03
 
-**Historical Python validation only:** 16 offline tests passed. Actual ARM deployment and full API workflow
-passed in `rg-foundry-fleet-governance-demo`, eastus2:
+**16 offline tests PASS**. Actual ARM deployment and full implemented API workflow
+**PASS** in `rg-foundry-fleet-governance-demo`, eastus2:
 two native agent responses completed with the expected synthetic answer; external
 registration/readback and actual external runtime completed; native two-project
 inventory and **three actual Azure Monitor trace groups** correlated by exact
@@ -209,5 +162,5 @@ Current Bicep build/lint have only two **BCP036 schema-drift warnings** for
 `ProjectManagedIdentity` connections; ARM accepted those connections and SDK
 inventory verified them. The Operate portal remains **NOT_VERIFIED** and
 Defender/Purview **OPTIONAL_NOT_CONFIGURED**, not implied by API workflow PASS.
-Historical evidence: `.azure/live-report.json`; final verified run
+Evidence: `.azure/live-report.json`; final verified run
 `c8772476-9c24-4fa0-9e72-b43bdf1f4ce8`.
