@@ -7,7 +7,7 @@ application, not an authenticated web service.
 
 ## Prerequisites and standalone deployment
 
-Python 3.10+, Azure CLI/Bicep and `az login` as a user. The deployer needs permission
+.NET 10 SDK, Azure CLI/Bicep and `az login` as a user. The deployer needs permission
 to create Cognitive Services resources and role assignments (Contributor plus User
 Access Administrator is one option). Register `Microsoft.CognitiveServices` if needed.
 The region must support `gpt-4.1-mini` version `2025-04-14`, GlobalStandard capacity 10,
@@ -15,24 +15,35 @@ with sufficient quota. Pricing and model regional availability can change.
 
 From this directory:
 
+Deploy with azd:
+
+```sh
+azd env new <env>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Or deploy manually:
+
 ```sh
 az login
 az account set --subscription YOUR_SUBSCRIPTION_ID
 export RG=rg-lab19
 export LOCATION=eastus2
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 mkdir -p .azure
 az deployment group create --resource-group "$RG" --name lab19 \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/outputs.json
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-export AZURE_OPENAI_ENDPOINT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["endpoint"]["value"])')
-export AZURE_OPENAI_DEPLOYMENT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["deployment"]["value"])')
-python demo.py
+export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab19 --query properties.outputs.endpoint.value -o tsv)
+export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab19 --query properties.outputs.deployment.value -o tsv)
+```
+
+```sh
+dotnet run demo.cs
 ```
 
 Bicep disables local auth and grants Foundry User (role ID
@@ -61,17 +72,17 @@ memory deletion. The default budget is deliberately tiny to make loss visible.
 ## Persist across separate CLI invocations
 
 ```sh
-python demo.py --action turn --user alice --conversation lesson \
+dotnet run demo.cs -- --action turn --user alice --conversation lesson \
   --prompt 'My notebook label is MAPLE-742. Remember it.'
-python demo.py --action turn --user alice --conversation lesson \
+dotnet run demo.cs -- --action turn --user alice --conversation lesson \
   --prompt 'What is my notebook label?'
-python demo.py --action show --user alice --conversation lesson
-python demo.py --action show --user bob --conversation lesson
-python demo.py --action reset --user alice --conversation lesson
-python demo.py --action delete --user alice --conversation lesson
+dotnet run demo.cs -- --action show --user alice --conversation lesson
+dotnet run demo.cs -- --action show --user bob --conversation lesson
+dotnet run demo.cs -- --action reset --user alice --conversation lesson
+dotnet run demo.cs -- --action delete --user alice --conversation lesson
 ```
 
-`--state` defaults to `.state/conversations.sqlite3`, with owner-only file permissions.
+`--state` defaults to `.state/conversations.sqlite3`, with owner-only file permissions on Unix.
 `show`, `reset` and `delete` need no cloud credentials. Every operation binds both
 `user` and `conversation` as SQL parameters. Reset keeps an empty row; delete removes
 the row. There is no separate summary, vector memory or hidden model-side history.
@@ -105,11 +116,11 @@ delete Azure service telemetry, backups or already printed terminal output.
 
 ## Offline tests and validation
 
-Tests write unique disposable SQLite files **in this directory**, then remove them.
-No cloud access or installed SDKs are required.
+Tests write unique disposable SQLite files in a temporary directory, then remove them.
+No cloud access is required once dependencies are restored.
 
 ```sh
-python3 -m unittest -v test_demo.py
+dotnet run test_demo.cs
 mkdir -p .azure
 az bicep build --file infra/main.bicep --stdout > .azure/template.json
 ```
@@ -127,14 +138,16 @@ Use the Azure pricing calculator. SQLite has local storage only.
 The Azure endpoint is public; GlobalStandard processing can leave the account
 region. Logical Alice/Bob scopes do not alter the Azure billing/authentication identity.
 
+For azd, run `azd down --purge`. For manual deployment:
+
 ```sh
-python demo.py --action delete --user alice --conversation lesson
+dotnet run demo.cs -- --action delete --user alice --conversation lesson
 az group delete --name "$RG" --yes --no-wait
-rm -rf .state .azure .venv __pycache__
+rm -rf .state .azure
 ```
 
 Delete only this lab's dedicated group. Local `rm` is not secure erasure.
 
 ## API reference
 
-[Azure OpenAI v1 Python endpoints, deployment names and Entra authentication](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/switching-endpoints)
+[Azure OpenAI v1 endpoints, deployment names and Entra authentication](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/switching-endpoints)

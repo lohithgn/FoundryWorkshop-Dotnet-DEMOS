@@ -9,9 +9,20 @@ Azure Monitor trace exporter. It is not an automatic model-selected tool loop.
 
 ## Prerequisites / deploy
 
-Python 3.10+, Azure CLI with Bicep, `az login`, a subscription with `gpt-4.1-mini` quota in
+.NET 10 SDK, Azure CLI with Bicep, `az login`, a subscription with `gpt-4.1-mini` quota in
 `eastus2` (or override `location`), and permission to create resources and role
 assignments. No API keys. Run commands from this directory.
+
+Deploy with azd:
+
+```bash
+azd env new <env>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Or deploy manually:
 
 ```bash
 az login
@@ -19,15 +30,16 @@ az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 az provider register --namespace Microsoft.Insights --wait
 az provider register --namespace Microsoft.OperationalInsights --wait
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-az group create -n lab18-tracing -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g lab18-tracing -n lab18 -f infra/main.bicep \
+az group create -n lab18-tracing -l eastus2
+az deployment group create -g lab18-tracing -n lab18 -f infra/resources.bicep \
   -p principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.endpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.deployment.value -o tsv)"
 export APPLICATIONINSIGHTS_CONNECTION_STRING="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.applicationInsightsConnectionString.value -o tsv)"
-.venv/bin/python demo.py
+```
+
+```bash
+dotnet run demo.cs
 ```
 
 `principalType=ServicePrincipal` is available for a workload identity; use its
@@ -92,15 +104,15 @@ exported. No auto-instrumentation is enabled, so third-party HTTP instrumentatio
 cannot silently collect content. Inputs are synthetic. Do not add real customer
 data. Sensitive-data recording environment switches are not consumed by this
 manual instrumentation. Exporter offline storage is disabled.
-The exporter receives this demo's `TracerProvider` explicitly so its resource
+The exporter is configured on this demo's `TracerProvider` so its resource
 metadata does not depend on an unrelated or uninitialized global provider.
 
 ```bash
-.venv/bin/python -m unittest -v
+dotnet run test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
 ```
 
-Tests use a real in-memory OTel exporter and mocked model requests: parentage,
+Tests use an `ActivityListener` and mocked model requests: parentage,
 usage, slow call, intentional tool ERROR, and secret-safe model failure. No cloud
 calls occur in tests. A successful flush does **not** prove Azure accepted spans;
 verify the query and exporter warnings. Exporter and GenAI semantic conventions
@@ -115,18 +127,20 @@ processing may leave the account region. Public endpoints are a workshop default
 
 ## Cleanup
 
+For azd, run `azd down --purge`. For manual deployment:
+
 ```bash
 az group delete -n lab18-tracing --yes --no-wait
 ```
 
 Delete the root runner's actual resource group instead if used. Remove local
-`.azure`/`.venv` state only after recording any evidence you want to keep.
+`.azure` state only after recording any evidence you want to keep.
 
 ## Official API grounding
 
 - [Configure tracing and privacy](https://learn.microsoft.com/azure/foundry/observability/how-to/trace-agent-framework)
 - [Azure Monitor custom instrumentation](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify)
-- [Azure Monitor trace exporter](https://learn.microsoft.com/python/api/azure-monitor-opentelemetry-exporter/azure.monitor.opentelemetry.exporter.azuremonitortraceexporter)
+- [Azure Monitor trace exporter](https://learn.microsoft.com/dotnet/api/azure.monitor.opentelemetry.exporter)
 
-The lab uses explicit OTel spans plus `AzureMonitorTraceExporter`, not a fictional
+The lab uses explicit OTel spans plus `AddAzureMonitorTraceExporter`, not a fictional
 Foundry tracing API. No resources are deployed as part of offline validation.

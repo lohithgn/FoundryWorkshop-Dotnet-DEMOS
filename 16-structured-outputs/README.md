@@ -7,7 +7,7 @@ noninteractive and makes **14 real requests** (12 comparisons plus two probes).
 
 ## Prerequisites, deploy, run, test
 
-Python 3.10+, Azure CLI/Bicep, `az login`, model access/quota. Deployment requires
+.NET 10 SDK, Azure CLI/Bicep, `az login`, model access/quota. Deployment requires
 resource-creation and role-assignment privileges, such as Contributor plus User
 Access Administrator. Inference uses `DefaultAzureCredential` and **Cognitive
 Services OpenAI User**, never API keys or an interactive browser.
@@ -18,6 +18,17 @@ Allow several minutes for RBAC propagation after deployment.
 
 Run from this directory:
 
+Deploy with azd:
+
+```bash
+azd env new <env>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Or deploy manually:
+
 ```bash
 az login
 az account set --subscription YOUR_SUBSCRIPTION_ID
@@ -27,18 +38,18 @@ az cognitiveservices usage list --location eastus2 -o table
 RG=foundry-lab16
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --name lab16 -g "$RG" --template-file infra/main.bicep \
+az group create --name "$RG" --location "$LOCATION"
+az deployment group create --name lab16 -g "$RG" --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab16 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab16 --query properties.outputs.deployment.value -o tsv)
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py --offline-errors
-python demo.py
-python -m unittest discover -s . -p 'test_demo.py' -v
+```
+
+```bash
+dotnet run demo.cs -- --offline-errors
+dotnet run demo.cs
+dotnet run test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
 ```
 
@@ -57,7 +68,7 @@ This pause is outside inference and does not retry or hide failed requests.
 
 ## Schema and independent labels
 
-The schema in `demo.py` uses only the supported subset: a root object, required
+The schema in `demo.cs` uses only the supported subset: a root object, required
 properties, nullable strings, enums, and `additionalProperties: false`.
 All three fields are required; **missing information is represented by null**,
 not omitted or invented. Priorities follow an explicit rule: multiple users
@@ -72,7 +83,7 @@ incorrect summaries remain possible.
 
 Instructions and few-shot modes request JSON in text only. Structured mode passes
 `response_format={"type":"json_schema", ... "strict":true}` to the service.
-All outputs are independently validated by `jsonschema`, then compared **field by
+All outputs are independently validated in C#, then compared **field by
 field** with labels. A valid object with an invented priority still fails accuracy.
 Few-shot adds examples, so token cost is not held constant. The rules and test
 tickets remain the same across modes.
@@ -94,7 +105,7 @@ tickets remain the same across modes.
   neither a model refusal nor valid extracted data. The CLI says when no API
   refusal occurred; it does not falsify one.
 * Explicit offline refusal, `length`, and `content_filter` fixtures in
-  `python demo.py --offline-errors` and `test_demo.py` make handling these branches repeatable, without presenting
+  `dotnet run demo.cs -- --offline-errors` and `test_demo.cs` make handling these branches repeatable, without presenting
   mocked data as live cloud output. Refusals are not ordinary null-valued records.
 
 The CLI prints raw output, service-reported usage, schema compliance, per-field
@@ -113,6 +124,8 @@ before running repeatedly; service usage is printed, not a binding cost quote.
 Deployments consume quota but this lab does not provision throughput billing.
 Public networking is enabled; GlobalStandard may process outside the account
 region. Use only synthetic tickets, never confidential support content.
+
+For azd, run `azd down --purge`. For manual deployment:
 
 ```bash
 az group delete --name "$RG" --yes --no-wait
