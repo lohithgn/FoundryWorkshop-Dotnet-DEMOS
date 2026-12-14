@@ -8,31 +8,42 @@ and expired deadline demonstrate explicit bounded failure.
 
 ## Deploy and run
 
-Requires Python 3.10+, Azure CLI/Bicep, an interactive Entra user with resource
+Requires .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
 creation/role-assignment permissions, and `gpt-4.1-mini` quota.
 
-Run the following from this lab directory. The template deploys version
+For manual deployment, run the commands from this lab directory. The template deploys version
 `2025-04-14` with GlobalStandard capacity 10 and grants the presenter Cognitive
 Services OpenAI User. Confirm model availability/quota in `eastus2`; allow RBAC
 propagation before inference.
 
+Deploy with azd from the repository root:
+
+```bash
+cd 25-resilience-cost
+azd auth login
+az login
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+```
+
 ```bash
 az login
 RG=rg-foundry-resilience-cost-demo
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n demo --template-file infra/main.bicep \
+az group create -n "$RG" -l eastus2
+az deployment group create -g "$RG" -n demo --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.endpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.deployment.value -o tsv)"
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python demo.py
+dotnet run --file demo.cs
 ```
 
-SDK automatic retries are disabled so every retry counts against the visible
+HTTP requests are not automatically retried so every retry counts against the visible
 application budget. Defaults: six model attempts, four tool attempts, at most
 three attempts per operation, two inference workers, 20-second per-call timeout,
 and a shared 90-second execution deadline. Each attempt reserves budget before
@@ -58,7 +69,7 @@ capacity. Backoff does not solve missing quota or authorization. Azure cost
 budgets/alerts notify; they do not automatically impose a hard spending cap.
 Use application budgets, permissions, monitoring, and operational policy.
 
-This teaching client uses synchronous SDK timeouts, not a durable cancellation
+This teaching client uses HTTP request timeouts, not a durable cancellation
 service; stopping local waiting does not prove server-side cancellation.
 The tool is local and synthetic, with in-memory idempotency state. Production
 needs transactional durable keys, request-payload binding, and approval (lab 20).
@@ -69,11 +80,13 @@ capacity is a throughput allocation, not a hard spending cap.
 ## Validate and clean up
 
 ```bash
-python -m unittest discover -s . -p 'test_*.py' -v
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
 az group delete -n "$RG" --yes
 ```
+
+For an azd deployment, use `azd down --purge` instead.
 
 - [Foundry quotas and limits](https://learn.microsoft.com/azure/foundry/openai/quotas-limits)
 - [Azure retry pattern](https://learn.microsoft.com/azure/architecture/patterns/retry)

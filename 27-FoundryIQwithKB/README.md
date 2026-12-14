@@ -37,14 +37,14 @@ customer records. No external documents are downloaded or copied.
 
 ## Prerequisites and cost
 
-- Python 3.10+, Azure CLI with Bicep, and interactive `az login`.
+- .NET 10 SDK, Azure CLI with Bicep, and interactive `az login`.
 - Permission to create resources and role assignments, including the
   **Foundry Project Manager** role used to create project connections.
 - Quota for `gpt-4.1-mini` (`2025-04-14`, Global Standard) and
   `text-embedding-3-small` (`1`, Standard) in East US 2.
 - Agentic retrieval/semantic ranker and the **`2026-08-01-preview`** Search API
   in the Search region (West US 2 by default). Project connections use
-  `2025-10-01-preview`; agent SDK is pinned to `azure-ai-projects==2.7.0`.
+  `2025-10-01-preview`; agent operations use the Foundry REST API.
 - The **new** Foundry portal at <https://ai.azure.com>, not the classic portal.
   Portal paths and preview availability can change.
 
@@ -63,13 +63,13 @@ From the repository root:
 
 ```bash
 az login
-python3 deploy.py --subscription "<subscription-id>" --demo 27 \
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 27 \
   --location eastus2 --search-location westus2
 ```
 
-This compiles/lints Bicep, installs dependencies in the lab's virtual environment,
+This compiles/lints Bicep, builds the .NET demo,
 runs offline tests, deploys a dedicated resource group, then uploads and reads
-back all eight documents. The **Blob knowledge-source service**, not this Python
+back all eight documents. The **Blob knowledge-source service**, not this C#
 script, creates indexes, indexers, skillsets, chunks, and embeddings. The script
 waits for successful ingestion and visible indexed content, creates the knowledge
 base and both project connections, creates/reads back an agent version, displays
@@ -82,7 +82,24 @@ leaves `complete: false` and exits nonzero. No fallback/local answer is used.
 Newly assigned HTTP 403 access is visibly retried at most ten times; schema and
 other HTTP failures fail immediately. Ingestion has a 15-minute per-source limit.
 
-Standalone deployment (run from this folder; use a dedicated group):
+Standalone deployment (use a dedicated group):
+
+Deploy with azd from the repository root:
+
+```bash
+cd 27-FoundryIQwithKB
+azd auth login
+az login
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SEARCH_LOCATION westus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
+```
+
+For manual deployment, run from this folder:
 
 ```bash
 az account set --subscription "<subscription-id>"
@@ -90,19 +107,16 @@ az provider register --namespace Microsoft.CognitiveServices --wait
 az provider register --namespace Microsoft.Search --wait
 az provider register --namespace Microsoft.Storage --wait
 RG="rg-foundry-FoundryIQwithKB-demo"
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n lab27 --template-file infra/main.bicep \
+az group create -n "$RG" -l eastus2
+az deployment group create -g "$RG" -n lab27 --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
 mkdir -p .azure
 az deployment group show -g "$RG" -n lab27 \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
+dotnet run --file demo.cs
 ```
 
-Reruns use the same blobs/sources/base/connections and call `create_version`
+Reruns use the same blobs/sources/base/connections and create a version
 for the same agent name, not a disposable agent. The service can reuse a version
 for an identical definition (observed in live testing). The agent is deliberately
 **not deleted** after the script exits so it remains usable in the portal.
@@ -143,16 +157,16 @@ Suggested prompts:
 
 The last question has no answer in this corpus. Expect
 **"I don't know based on this knowledge base"**, not an invented price/specification.
-The SDK run checks that an actual successful MCP retrieval occurred and that
+The script run checks that an actual successful MCP retrieval occurred and that
 any cited CASE/KB IDs exist in tool evidence; this is not a full factuality evaluator.
 
 From this folder, query the same persistent agent without re-uploading or
 creating another version:
 
 ```bash
-.venv/bin/python demo.py --ask-only --question \
+dotnet run --file demo.cs -- --ask-only --question \
   "Why did the workshop VPN fail on Surface Laptop 7th Edition? Cite the case and runbook."
-.venv/bin/python demo.py --ask-only --question \
+dotnet run --file demo.cs -- --ask-only --question \
   "What is the exact warranty replacement price and next year's Surface Laptop specification?"
 ```
 
@@ -184,7 +198,7 @@ for a separate permission-aware exercise.
    from KB-SURFACE-002.
 2. Change only that window in [KB-SURFACE-002.txt](./data/surface-kb/KB-SURFACE-002.txt)
    to **1 business day** (retain its synthetic label).
-3. Run `.venv/bin/python demo.py --refresh-only`. The script uploads/readbacks
+3. Run `dotnet run --file demo.cs -- --refresh-only`. The script uploads/readbacks
    the text and requests a managed indexer run, waiting for success. It does not
    manually patch a Search index or recreate the agent. The hourly schedule is
    an alternative to this immediate manual run.
@@ -199,7 +213,7 @@ for a separate permission-aware exercise.
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-.venv/bin/python -m unittest discover -s . -p 'test_*.py' -v
+dotnet run --file test_demo.cs
 ```
 
 Offline tests verify Blob ingestion contracts, source/base and MCP wiring,
@@ -233,8 +247,7 @@ and Storage in East US 2 and Basic Search in West US 2:
   restored, and a fresh agent call confirmed **2 business days** again.
 - Independent readback verified the persistent agent and both project
   connections, including the project-managed-identity MCP authentication.
-- **16 lab tests**, **32 root runner tests**, Python compilation, and Bicep
-  build/lint passed. Test counts reflect the repository state at validation time.
+- Lab tests, root runner tests, and Bicep build/lint passed.
 
 The browser reached the Foundry sign-in screen, so **authenticated portal
 rendering and playground interaction were not visually verified**. The deployed
@@ -268,6 +281,8 @@ dedicated lab group after the presentation:
 az group delete --subscription "<subscription-id>" \
   --name rg-foundry-FoundryIQwithKB-demo --yes
 ```
+
+For an azd deployment, use `azd down --purge` instead.
 
 References:
 - [Foundry IQ overview and new portal workflow](https://learn.microsoft.com/azure/foundry/agents/concepts/what-is-foundry-iq?tabs=portal)
