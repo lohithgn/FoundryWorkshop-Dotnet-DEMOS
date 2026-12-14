@@ -32,7 +32,7 @@ still fail explicitly.
 
 ## Dependencies and location
 
-- Python 3.10+, Azure CLI/Bicep, `az login` user allowed to create resources and
+- .NET 10 SDK, Azure CLI/Bicep, `az login` user allowed to create resources and
   role assignments. Only Entra authentication, no stored keys or credentials.
 - A Foundry `AIServices` resource with model deployment defaults configured.
   The lab deploys `gpt-5.2` **`2025-12-11`**, verified against the actual
@@ -51,43 +51,51 @@ still fail explicitly.
   fail before resources are created.
 - The Foundry resource has managed identity and inference RBAC; presenter gets
   Foundry User. Account child model/project writes are explicitly serialized.
-  Each taggable resource and the RG have the workshop exemption tags.
 
 ## Run
 
 From the repository root:
 
 ```bash
-python3 deploy.py --demo 41 --location eastus2
+dotnet run --file deploy.cs -- --demo 41 --location eastus2
 ```
 
-The root runner installs the lab `.venv`, runs tests, deploys and calls the
-bounded noninteractive `demo.py`. Standard output mappings:
+The root runner runs tests, deploys and calls the
+bounded noninteractive `demo.cs`. Standard output mappings:
 `endpoint -> AZURE_OPENAI_ENDPOINT`, `projectEndpoint -> FOUNDRY_PROJECT_ENDPOINT`,
 `deployment -> AZURE_OPENAI_DEPLOYMENT`,
 `embeddingDeployment -> AZURE_OPENAI_EMBEDDING_DEPLOYMENT`.
 The script reads root-shaped `.azure/deployment.json` directly, including model
 names, so replay requires no manual runtime output exports.
 
+Deploy with azd, using a globally unique account name:
+
 ```bash
 cd 41-content-understanding
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m unittest -v
-.venv/bin/python demo.py --preflight --location eastus2
+azd auth login
+az login
+az account set --subscription "<subscription-id>"
+azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd env set AZURE_ACCOUNT_NAME "<globally-unique-account-name>"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Manual deployment:
+
+```bash
+cd 41-content-understanding
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs -- --preflight --location eastus2
 az bicep build --file infra/main.bicep --stdout
 az bicep lint --file infra/main.bicep
 mkdir -p .azure
-az group create --name rg-foundry-content-understanding-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --resource-group rg-foundry-content-understanding-demo --name content-understanding-demo --template-file infra/main.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" -o json > .azure/arm-deployment.json
-.venv/bin/python - <<'PY'
-import json, subprocess
-from pathlib import Path
-arm = json.loads(Path(".azure/arm-deployment.json").read_text())
-subscription = subprocess.check_output(["az", "account", "show", "--query", "id", "-o", "tsv"], text=True).strip()
-Path(".azure/deployment.json").write_text(json.dumps({"subscription": subscription, "resourceGroup": "rg-foundry-content-understanding-demo", "outputs": arm["properties"]["outputs"]}, indent=2))
-PY
-.venv/bin/python demo.py
+az group create --name rg-foundry-content-understanding-demo --location eastus2
+az deployment group create --resource-group rg-foundry-content-understanding-demo --name content-understanding-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
+dotnet run --file demo.cs
 ```
 
 Use the root runner to save deployment outputs automatically. For an existing
@@ -102,13 +110,13 @@ Model overrides must stay compatible with the GA supported-model list.
 
 ## Evidence, fixtures and costs
 
-Verified in this subscription on 2026-11-03: **32 offline tests passed**,
+Historical Python verification in this subscription on 2026-11-03: **32 offline tests passed**,
 Bicep build/lint and EastUS2 ARM deployment succeeded, and both GA native
 modalities passed live. Document confidences were **0.919 / 0.982 / 0.981** with
 real page polygons. Audio returned the same three facts with real transcript
 timestamps and explicitly absent per-field confidence. The authoritative replay
 result is `.azure/live-report.json`. A separate 2026-11-09 recording run also
-passed both modalities and its resource group was verified deleted.
+passed both modalities and its resource group was verified deleted. These results do not validate the .NET implementation.
 
 Ignored `.azure/` contains `deployment.json` in
 `{subscription,resourceGroup,outputs}` format, preflight/command logs,
@@ -120,7 +128,7 @@ An HTTP/service/model authorization failure is `BLOCKED`, not a local fallback.
 
 [notice.pdf](assets/notice.pdf) is a deterministic, single-page synthetic PDF;
 [notice.wav](assets/notice.wav) is locally synthesized benign speech, not a
-microphone capture. `python3 generate_assets.py` regenerates PDF and macOS
+microphone capture. `dotnet run --file generate_assets.cs` regenerates PDF and macOS
 Samantha speech; committed bytes work cross-platform. No personal data.
 
 **Deployed resources are billable.** CU document pages/audio duration,
@@ -131,7 +139,8 @@ The historical standalone lab resource group was absent after cleanup on
 2026-11-09. It previously retained a failed `cu-completion` `gpt-5.4-mini`
 deployment and analyzer for diagnosis; these were not a passing fallback.
 After a new run, delete only its isolated lab resource group when finished:
-`az group delete --name rg-foundry-content-understanding-demo --yes --no-wait`.
+`az group delete --name rg-foundry-content-understanding-demo --yes --no-wait`,
+or run `azd down --purge` from the lab directory for the azd environment.
 
 ## Official current references
 

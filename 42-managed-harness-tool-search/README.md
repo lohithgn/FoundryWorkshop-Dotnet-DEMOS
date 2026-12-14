@@ -11,7 +11,7 @@ Only filesystem reading is enabled in the harness. Shell, writes, web fetching, 
 
 ## Run
 
-Requires Python 3.10+, Azure CLI/Bicep, a signed-in Entra user with resource
+Requires the .NET 10 SDK, Azure CLI/Bicep, a signed-in Entra user with resource
 creation/role-assignment rights, quota for the model below, and access to the
 managed harness/Skills/Toolbox previews. Microsoft Learn MCP is a public,
 read-only external service; network access to it is required.
@@ -19,24 +19,37 @@ read-only external service; network access to it is required.
 From the repository root:
 
 ```bash
-python3 deploy.py --demo 42 --location swedencentral
+dotnet run --file deploy.cs -- --demo 42 --location swedencentral
+```
+
+Deploy with azd:
+
+```bash
+cd 42-managed-harness-tool-search
+azd auth login
+az login
+az account set --subscription "<subscription-id>"
+azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_LOCATION swedencentral
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 Manual equivalent:
 
 ```bash
 cd 42-managed-harness-tool-search
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python -m unittest -q
+dotnet run --file test_demo.cs
 az login
 az account set --subscription "<subscription-id>"
 mkdir -p .azure
-az group create --name rg-foundry-managed-harness-tool-search-demo --location swedencentral --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --resource-group rg-foundry-managed-harness-tool-search-demo --template-file infra/main.bicep --parameters location=swedencentral principalId="$(az ad signed-in-user show --query id -o tsv)" \
+az group create --name rg-foundry-managed-harness-tool-search-demo --location swedencentral
+az deployment group create --resource-group rg-foundry-managed-harness-tool-search-demo --template-file infra/resources.bicep --parameters location=swedencentral principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
-.venv/bin/python demo.py --preflight
-.venv/bin/python demo.py
+dotnet run --file demo.cs -- --preflight
+dotnet run --file demo.cs
 ```
 
 The manual commands save the required `outputs` envelope; the root runner adds
@@ -58,9 +71,9 @@ The caller also needs permission to create/delete role assignments at `projectRe
 
 ## Verification and costs
 
-12 offline tests verify native SDK serialization, immutable skill packaging, hidden-tool discovery, and rejection of nonnative/missing evidence. Offline mocks test contracts only, never claim live PASS. Syntax compilation and Bicep compilation are required. Pylance was unavailable; installed SDK signatures, runtime serialization, syntax compilation, and unittest were used instead.
+Historical Python verification: 12 offline tests verified native SDK serialization, immutable skill packaging, hidden-tool discovery, and rejection of nonnative/missing evidence. Offline mocks test contracts only, never claim live PASS. Syntax compilation and Bicep compilation were required. Pylance was unavailable; installed SDK signatures, runtime serialization, syntax compilation, and unittest were used instead. This does not validate the .NET implementation.
 
-Actual deployment: **succeeded**, `rg-foundry-managed-harness-tool-search-demo`, Sweden Central, subscription `1217c203-6c76-47b4-b61c-9bba62dc8e02`.
+Historical Python deployment: **succeeded**, `rg-foundry-managed-harness-tool-search-demo`, Sweden Central, subscription `1217c203-6c76-47b4-b61c-9bba62dc8e02`.
 
 Actual native Toolbox live search and call: **PASS**. Actual managed harness + immutable native skill: **PASS**, completed service response `caresp_0fb2252efa1b3b1200URMiDHBHUqz6M3k1s5yqhTterx5NFsza` included all brief headings and `NATIVE-SKILL-42`. Overall live exit **0/PASS**. Results are separately recorded in `.azure/live-report.json`; the script exits **1/BLOCKED** if either native capability is unavailable on a subsequent run.
 
@@ -73,9 +86,12 @@ preview access is not a free-usage guarantee. Public networking and GlobalStanda
 processing outside the account region are workshop simplifications.
 Normal execution attempts temporary-object/role cleanup, but interrupted or
 failed cleanup can leave assets. Inspect the printed/report IDs, then delete only
-the dedicated lab group after confirming the subscription and actual group name:
+the dedicated lab group after confirming the subscription and actual group name.
+Run `azd down` from the lab directory:
 
 ```bash
+azd down --purge
+# Or:
 az group delete --name rg-foundry-managed-harness-tool-search-demo --yes --no-wait
 ```
 
@@ -83,8 +99,8 @@ Local ignored evidence remains after group deletion.
 
 ## Official facts verified
 
-- [Use the Microsoft Copilot harness](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/use-tools-skills-copilot-harness): Python SDK ≥2.9.0, `allow_preview=True`, native harness and top-level immutable skills.
+- [Use the Microsoft Copilot harness](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/use-tools-skills-copilot-harness): native harness and top-level immutable skills.
 - [Regional and model limits](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/limits-quotas-regions#microsoft-copilot-harness-preview).
 - [Create and manage a Toolbox](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/toolbox).
 - [Native tool search](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/tool-search): native `tool_search` and `call_tool`, hiding unpinned tools.
-- Actual installed `azure-ai-projects==2.9.0` signatures and model serialization verified before calls; actual regional model availability queried using Azure CLI.
+- Actual regional model availability queried using Azure CLI.
