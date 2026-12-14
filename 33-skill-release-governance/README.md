@@ -45,15 +45,22 @@ az login
 dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 33
 ```
 
-Deploy with azd from this folder:
+Deploy with azd from the repository root:
 
 ```bash
-azd env new <env>
+cd 33-skill-release-governance
+az login
+az account set --subscription "<subscription-id>"
+azd auth login
+azd env new "<env>"
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file test_demo.cs
+dotnet run --file demo.cs
+dotnet run --file demo.cs -- --regression
 ```
 
 Standalone, from this folder:

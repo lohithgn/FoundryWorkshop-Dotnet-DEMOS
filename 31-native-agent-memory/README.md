@@ -127,15 +127,18 @@ infrastructure already provisioned externally. The template
 accepts `principalId` and `location` and returns `endpoint`, `deployment`,
 `projectEndpoint`, and `embeddingDeployment` for the shared runner contract.
 
-Deploy with azd from this folder:
+Deploy with azd from the repository root, retaining both identity variables:
 
 ```bash
-azd env new <env>
+cd 31-native-agent-memory
+azd auth login
+azd env new "<env>"
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
 ```
 
 Standalone deployment, from this folder:

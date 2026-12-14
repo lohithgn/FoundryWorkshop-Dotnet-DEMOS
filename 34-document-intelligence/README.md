@@ -99,14 +99,20 @@ The shared runner discovers the lab, builds/lints Bicep, builds the application,
 runs .NET and Node tests, deploys resources and runs the live
 quality gate. It saves outputs and live logs under this lab's ignored `.azure/`.
 
-Deploy with azd from this folder:
+Deploy with azd from the repository root:
 
 ```bash
-azd env new <env>
+cd 34-document-intelligence
+az login
+az account set --subscription "<subscription-id>"
+azd auth login
+azd env new "<env>"
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
 ```
 
 Alternatively, deploy manually:

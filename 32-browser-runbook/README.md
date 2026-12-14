@@ -75,15 +75,21 @@ paid model request was performed during implementation.
 
 ## Provision and connect
 
-Deploy with azd from this folder:
+Deploy with azd from the repository root:
 
 ```bash
+cd 32-browser-runbook
+az login
+az account set --subscription "<subscription-id>"
+azd auth login
 export BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace
-azd env new <env>
+azd env new "<env>"
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_LOCATION eastus
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd env set BROWSER_AUTOMATION_CONNECTION_NAME "$BROWSER_AUTOMATION_CONNECTION_NAME"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 Alternatively, from this folder:
@@ -281,6 +287,7 @@ from `.azure`. Do not remove deployment outputs while a run still needs cleanup.
 
 ```bash
 dotnet run --file test_demo.cs
+node --test fixture/test.js
 az bicep build --file infra/resources.bicep --stdout >/dev/null
 az bicep lint --file infra/resources.bicep
 ```
