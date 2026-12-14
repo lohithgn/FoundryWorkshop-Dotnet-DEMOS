@@ -9,17 +9,28 @@ observations, not a guaranteed attack success or safety certification.
 
 ## Deploy and run
 
-Requires Python 3.10+, Azure CLI/Bicep, resource/role-assignment permissions,
+Requires .NET 10 SDK, Azure CLI/Bicep, resource/role-assignment permissions,
 `gpt-4.1-mini` quota, structured outputs support, and Content Safety Prompt Shields
 availability in your selected region. Uses Entra ID, public endpoints, no keys.
+
+Deploy with azd:
+
+```bash
+azd env new <env>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+azd env get-values
+eval "$(azd env get-values)"
+dotnet run --file demo.cs
+```
 
 ```bash
 az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RG=rg-foundry-prompt-injection-demo
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create -g "$RG" -n demo --template-file infra/main.bicep \
+az group create -n "$RG" -l eastus2
+az deployment group create -g "$RG" -n demo --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.endpoint.value -o tsv)"
@@ -27,13 +38,10 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.deployment.value -o tsv)"
 export CONTENT_SAFETY_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.contentSafetyEndpoint.value -o tsv)"
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python demo.py
+dotnet run --file demo.cs
 ```
 
-Show the two raw sources in `SOURCES` in `demo.py`, then Prompt Shields' actual
+Show the two raw sources in `Sources` in `demo.cs`, then Prompt Shields' actual
 classifications, raw baseline
 answers, and validated protected answers. `--without-shields` explicitly omits
 the classifier for comparison; it does not claim a successful shield analysis.
@@ -60,9 +68,11 @@ adversarial evaluation. Prompt Shields differs from content-category filtering;
 false positives and false negatives remain possible.
 
 ```bash
-python -m unittest discover -s . -p 'test_*.py' -v
+dotnet build demo.cs
+dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
+azd down --purge
 az group delete -n "$RG" --yes
 ```
 
