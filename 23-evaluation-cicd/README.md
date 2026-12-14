@@ -32,6 +32,7 @@ azd up
 set -a
 eval "$(azd env get-values)"
 set +a
+RG="$AZURE_RESOURCE_GROUP"
 dotnet run --file demo.cs
 dotnet run --file demo.cs -- --prompt regression
 ```
@@ -50,7 +51,7 @@ dotnet run --file demo.cs
 dotnet run --file demo.cs -- --prompt regression
 ```
 
-For runner-created infrastructure, set `RG` to its actual recorded resource
+The azd block sets `RG` to the azd resource group. For runner-created infrastructure, set `RG` to its actual recorded resource
 group (normally `rg-foundry-evaluation-cicd-demo`) instead. Keep that value for
 OIDC provisioning and cleanup below. The standalone commands above create
 `lab23-evaluation`; the historical GitHub setup used the runner's group.
