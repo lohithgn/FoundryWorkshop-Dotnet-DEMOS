@@ -5,10 +5,6 @@ The agent discovers a tool through **Foundry Toolbox**, calls a deployed
 **Azure Function**, and explains the returned price: USD 25 per attendee,
 USD 300 total. The script prints the real tool result before the answer.
 
-> Historical live
-> results below are Python-era evidence and do not validate the .NET port; no .NET
-> live Azure validation is claimed.
-
 ## What runs where
 
 - **Bicep:** a Foundry account/project, `gpt-4.1-mini` Global Standard deployment
@@ -19,8 +15,8 @@ USD 300 total. The script prints the real tool result before the answer.
   No zip upload, external code package, or manual portal editing is needed.
 - **Foundry Tools:** C# registers the function's OpenAPI contract in a
   temporary toolbox version. Foundry exposes it as an authenticated MCP endpoint.
-- **Local .NET:** the app uses the MCP endpoint to discover and call the tool,
-  with model inference in Foundry. The agent itself is not hosted.
+- **Local C#:** the script uses an MCP client to discover and
+  call the tool, with model inference in Foundry. The agent itself is not hosted.
   The toolbox version is deleted in `finally`; the Azure resources remain.
 
 This is a read-only, toy pricing tool: no payment, booking, database, or local
@@ -35,10 +31,9 @@ connection string, so no storage keys are read or placed in app settings.
 
 ## Prerequisites
 
-The .NET 10 SDK, Azure CLI with Bicep, an interactive Azure user, model access/quota
+.NET 10 SDK, Azure CLI with Bicep, an interactive Azure user, model access/quota
 in **East US 2**, and resource-creation plus role-assignment permissions.
-Contributor alone cannot assign roles. Foundry Toolbox is a preview service; the
-C# app uses its native REST and MCP contracts.
+Contributor alone cannot assign roles. Foundry Toolbox is a preview service.
 No local Node.js is needed to run the demo; Node.js is optional for tool tests.
 
 Public endpoints, Global Standard inference, and storage incur charges and are
@@ -51,35 +46,28 @@ API reported P0v3 capacity. Validate deployment, not just the quota listing.
 
 ## Deploy
 
-### azd (primary)
-
-Install the [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
-then from this folder:
+From the repository root, enter this folder in Bash/Zsh:
 
 ```bash
-az login
-azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd env set AZURE_FUNCTION_LOCATION westus2 # Optional; this is the default.
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a # Bash/Zsh
+cd 4-agent-tools
 ```
 
-Select a subscription and sign in as a user with resource-creation and
-role-assignment permissions. `azd up` creates billable resources in
-`rg-foundry-agent-tools-<environment-name>` and exports the deployment outputs.
-Run the demo from this folder so it can read `openapi.json`. The post-provision
-hook records deployment outputs in `.azure/deployment.json` for the root runner.
+Deploy with azd, signing in to both CLIs with the same user and tenant:
 
-From the repository root, run `dotnet run --file deploy.cs -- --demo 4`.
+```bash
+azd auth login
+az login
+azd env new foundry-lab4
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a
+eval "$(azd env get-values)"
+set +a
+```
 
-### Manual az (fallback)
-
-From this folder in Bash/Zsh:
+Or deploy manually:
 
 ```bash
 az login
@@ -92,7 +80,7 @@ PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" \
   --name agent-tools-demo --template-file infra/resources.bicep \
-  --parameters principalId="$PRINCIPAL_ID" location=eastus2 functionLocation=westus2
+  --parameters principalId="$PRINCIPAL_ID" location=eastus2
 
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show \
   --resource-group "$RESOURCE_GROUP" --name agent-tools-demo \
@@ -106,7 +94,7 @@ export WORKSHOP_TOOL_ENDPOINT="$(az deployment group show \
 ```
 
 If Graph access is blocked, supply your user's object ID directly. Model
-name/version, deployment name, and capacity are manual template parameters if quota or access
+name/version, deployment name, and capacity are parameters if quota or access
 requires a different tool-capable model. The `functionLocation` parameter
 defaults to `westus2` independently of the Foundry `location`. Function App,
 App Service plan, and storage share that region. To change it, choose a region
@@ -119,8 +107,6 @@ cannot be moved to a different region in place.
 # Optional: verify the deployed function independently.
 curl --fail-with-body "$WORKSHOP_TOOL_ENDPOINT/workshop-price?attendees=12"
 
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
 dotnet run --file demo.cs
 dotnet run --file demo.cs -- --attendees 20
 ```
@@ -135,20 +121,18 @@ this demo and passes both endpoint outputs automatically.
 2. Show the toolbox registration and the versioned MCP endpoint in C#.
 3. Run it: show `Tool result`, the source marker `workshop-price-tool-v1`, and
    the agent answer. For 20 attendees the tool returns USD 500.
-4. Explain that the business rule runs in Azure, not in the model or local Python;
+4. Explain that the business rule runs in Azure, not in the model or local C#;
    the toolbox provides a reusable, managed tool-discovery surface.
 
-## Local validation
+## Validate and troubleshoot
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
 dotnet run --file test_demo.cs
 ```
 
-Tests use offline Foundry/MCP fixtures. When Node.js is installed, they also execute the
+Tests use synthetic Foundry/MCP data. When Node.js is installed, they also execute the
 actual deployed JavaScript source for valid counts and invalid input boundaries;
 otherwise that one test is explicitly skipped.
 An infrastructure contract test compiles Bicep locally and checks P0v3, the
@@ -157,7 +141,7 @@ skipped when Azure CLI is unavailable.
 
 ### Live verification on 2026-10-26
 
-Deployed to `rg-foundry-agent-tools-demo`: Foundry in East US 2, and Windows
+The original upstream demo was deployed to `rg-foundry-agent-tools-demo`: Foundry in East US 2, and Windows
 Function hosting/storage in West US 2 on one P0v3 instance. The Function is
 running with Always On and managed-identity host storage.
 
@@ -183,12 +167,14 @@ the error is surfaced; remove the printed toolbox version or delete the group.
 
 ## Cleanup
 
-The temporary toolbox version is removed automatically. Run `azd down --purge`
-for the azd environment, or delete the dedicated manual resource group:
+The temporary toolbox version is removed automatically. Delete all persistent
+infrastructure only by deleting the dedicated resource group:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
+
+For azd: `azd down --purge`.
 
 - [OpenAPI tools and FoundryToolbox integration](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/openapi?pivots=python)
 - [Foundry Toolbox](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/toolbox)

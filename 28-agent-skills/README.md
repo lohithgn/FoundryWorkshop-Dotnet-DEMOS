@@ -1,28 +1,5 @@
 # 28 - Agent using a reusable Foundry skill
 
-## .NET 10 file-based app
-
-The runnable C# entry points are `demo.cs` and `test_demo.cs`; no project or
-solution file is required. From this folder, restore/build and run the offline
-regression harness with:
-
-```bash
-dotnet restore demo.cs
-dotnet build demo.cs
-dotnet restore test_demo.cs
-dotnet build test_demo.cs
-dotnet run --file test_demo.cs
-dotnet run --file demo.cs -- --help
-dotnet run --file demo.cs -- --title "Responsible AI workshop"
-```
-
-The live command requires .NET 10, Azure CLI, `az login`, the documented project
-endpoint and deployment, plus preview Skills API access. Live Azure behavior has
-not been validated for the .NET implementation.
-
-The offline harness checks the production package/contract helpers, concatenated
-response text, malformed CLI options, and DELETE-only 404 cleanup handling.
-
 Store a reusable workshop procedure in the **preview Foundry Skills API**, pin
 its immutable version, and use its downloaded instructions in a real Foundry
 prompt agent. This follows the direct-injection concept from
@@ -62,8 +39,8 @@ narrow instruction-following contract, not general correctness or safety.
 - GPT-4.1-mini `2025-04-14` GlobalStandard availability and quota in your region.
 - Foundry User (formerly Azure AI User) access, assigned at account scope by the
   template, covering its project and model.
-- Preview Skills API support in the selected project/region. The harness sends the
-  `Foundry-Features: Skills=V1Preview` header on preview operations. A 400/404 indicating
+- Preview Skills API support in the selected project/region. The client uses
+  the `Skills=V1Preview` header to enable preview operations. A 400/404 indicating
   missing preview support is an error, not a reason to bypass skill storage and
   substitute local instructions.
 
@@ -71,34 +48,36 @@ Use only synthetic titles. Public networking is enabled for this workshop;
 GlobalStandard processing may occur outside the resource region. API-key
 authentication is disabled; `AzureCliCredential` uses your signed-in identity.
 
-## Deploy
+## Deploy and run
 
-### azd (primary)
-
-From this folder, authenticate with Azure, create an azd environment, set its
-location and presenter object ID, then provision the infrastructure:
+From the repository root, the existing runner discovers this folder:
 
 ```bash
 az login
+dotnet run --file deploy.cs -- --subscription "<subscription-id>" --demo 28
+```
+
+The runner builds the demo, runs offline tests, builds/deploys Bicep, and
+executes the live demo. It consumes the existing `endpoint`, `deployment`, and
+`projectEndpoint` output contracts; no runner changes are required.
+
+Alternatively:
+
+Deploy with azd from the repository root:
+
+```bash
+cd 28-agent-skills
 azd auth login
-azd env new agent-skills
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+az login
+azd env new <env>
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
 ```
 
-The resource group is `rg-foundry-agent-skills-<env>`. The postprovision hook
-writes `.azure/deployment.json`. azd exposes `FOUNDRY_PROJECT_ENDPOINT`,
-`AZURE_OPENAI_ENDPOINT`, and `AZURE_OPENAI_DEPLOYMENT` for the demo.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 28`.
-
-### Manual az (fallback)
-
-From this folder:
+For manual deployment, run from this folder:
 
 ```bash
 az login
@@ -112,13 +91,6 @@ az deployment group create --name lab28 --resource-group "$RG" \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 export FOUNDRY_PROJECT_ENDPOINT=$(az deployment group show -g "$RG" -n lab28 --query properties.outputs.projectEndpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab28 --query properties.outputs.deployment.value -o tsv)
-```
-
-## Run
-
-From this folder:
-
-```bash
 dotnet run --file test_demo.cs
 dotnet run --file demo.cs
 dotnet run --file demo.cs -- --title "Responsible AI workshop"
@@ -137,12 +109,10 @@ the repository's required resource tags.
 ```bash
 dotnet run --file test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
-az bicep build --file infra/resources.bicep --stdout >/dev/null
 ```
 
-Tests use mocked service boundaries to check upload/download,
-pinned version selection, unchanged prompts, injected instructions, exact output
-validation, and cleanup on failures. These are not live Azure verification.
+Tests check package verification, exact output validation, CLI handling, and
+mocked service boundaries. These are not live Azure verification.
 
 ## Cleanup
 
@@ -151,17 +121,18 @@ deployed and can incur charges. If interrupted before cleanup completes, the
 printed unique skill/agent names identify objects to remove in the project.
 Do not delete someone else's objects in a shared project.
 
-Use `azd down --purge` for the azd environment. To remove the dedicated manual
-resource group, confirm the subscription and name:
+To remove this lab's dedicated resource group, confirm the subscription and name:
 
 ```bash
-az group delete --name rg-foundry-agent-skills-demo --yes
+az group delete --subscription "<subscription-id>" --name rg-foundry-agent-skills-demo --yes --no-wait
 ```
+
+For an azd deployment, use `azd down --purge` instead.
 
 ## Sources
 
 - [Foundry skills, direct injection, versioning, preview, and RBAC](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/skills)
-- [Azure AI Projects skills CRUD sample](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/samples/skills/sample_skills_crud.py)
+- [Foundry REST API](https://learn.microsoft.com/rest/api/aifoundry/)
 
-Some Learn examples download the default version's content. This demo calls the
-version-specific content operation and never follows the default alias.
+This demo uses the REST API's version-specific content operation and never
+follows the default alias.

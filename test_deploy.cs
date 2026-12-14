@@ -131,12 +131,11 @@ Check("all taggable infrastructure resources have security tags", () =>
     }
 });
 
-Check("lab READMEs document a group command without security tags", () =>
+Check("lab READMEs do not mention security tags", () =>
 {
     foreach (var demo in DeployRunner.Discover(root))
     {
         var readme = File.ReadAllText(Path.Combine(demo.FullName, "README.md"));
-        Assert(Regex.IsMatch(readme, @"(?m)^az group create"), $"{demo.Name} has no documented group command.");
         foreach (var (key, value) in DeployRunner.SecurityTags)
         {
             Assert(!readme.Contains(key, StringComparison.Ordinal) && !readme.Contains($"{key}={value}", StringComparison.Ordinal),

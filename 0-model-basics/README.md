@@ -103,52 +103,38 @@ It serializes deployment writes to avoid account-child write conflicts.
 Capacity defaults are teaching allocations, not a promise of quota or a
 cost limit; GlobalBatch uses enqueued-token capacity rather than online TPM.
 
-## Run locally
+## Deploy, run, test
+
+From the repository root, enter this folder:
+
+```bash
+cd 0-model-basics
+```
 
 No-cloud walkthrough, from this directory:
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
 dotnet run --file demo.cs -- --section concepts
 ```
 
-## Deploy
+Cloud deployment and environment setup, also from this directory:
 
-### azd (primary)
-
-The Azure Developer CLI provisions this lab in an environment-specific resource
-group and makes the deployment outputs available as azd environment values.
-Cloud deployment requires Azure CLI and azd authentication, resource-creation
-and role-assignment permissions, and the model availability and quota described
-above. In this directory:
+Deploy with azd, signing in to both CLIs with the same user and tenant:
 
 ```bash
-az login
 azd auth login
-azd env new demo
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+az login
+azd env new foundry-lab0
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a
+eval "$(azd env get-values)"
+set +a
 ```
 
-The outputs include `AZURE_OPENAI_ENDPOINT`,
-`AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_REASONING_DEPLOYMENT` and
-`AZURE_OPENAI_BATCH_DEPLOYMENT`. Load them for the cloud sections:
-
-```bash
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-The resource group is `rg-foundry-model-basics-<environment-name>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 0`.
-
-### Manual az (fallback)
-
-Cloud deployment and environment setup, also from this directory:
+Or deploy manually:
 
 ```bash
 az login
@@ -166,11 +152,8 @@ export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab0 --query
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.deployment.value -o tsv)
 export AZURE_OPENAI_REASONING_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.reasoningDeployment.value -o tsv)
 export AZURE_OPENAI_BATCH_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab0 --query properties.outputs.batchDeployment.value -o tsv)
-```
-
-## Run cloud sections
-
-```bash
+dotnet run --file test_demo.cs
+az bicep build --file infra/main.bicep --stdout >/dev/null
 dotnet run --file demo.cs -- --section sampling --samples 3
 dotnet run --file demo.cs -- --section compare --reasoning-effort medium
 dotnet run --file demo.cs -- --section batch --wait-seconds 120
@@ -179,8 +162,8 @@ dotnet run --file demo.cs -- --section batch --wait-seconds 120
 `dotnet run --file demo.cs` runs all sections: 18 sampling requests, two comparison
 requests and one three-request native batch. All cloud operations are paid;
 the code does not fabricate service responses or silently skip failures.
-Sampling and comparison use up to eight HTTP retries for transient
-inference errors such as HTTP 429; the client honors a reasonable service
+Sampling and comparison use up to eight retries for transient
+inference errors such as HTTP 429; the code honors a reasonable service
 `Retry-After` value. Batch submission uses no automatic retries, so a failed
 request is not silently resubmitted as a second paid job.
 If the online deployment's request rate is limited, use
@@ -189,10 +172,16 @@ adjust the interval for your actual quota. Pacing adds wall-clock time but is
 excluded from the printed individual request latency and does not apply to batch.
 Equivalent model flags are `--deployment`, `--reasoning-deployment` and
 `--batch-deployment`; these are deployment aliases, not catalog model names.
-``DefaultAzureCredential` disables interactive browser fallback; check which
+`DefaultAzureCredential` disables interactive browser fallback; check which
 CLI/managed identity is active.
 
-The root runner deploys to `rg-foundry-model-basics-demo`, maps all three deployment outputs
+From the repository root, the shared runner discovers number **0**:
+
+```bash
+dotnet run --file deploy.cs -- --subscription YOUR_SUBSCRIPTION_ID --demo 0
+```
+
+It deploys to `rg-foundry-model-basics-demo`, maps all three deployment outputs
 and runs every section. The default batch polling limit is two minutes.
 If the job is still pending, the process exits nonzero and the runner correctly
 does **not** report a complete live pass. Resume from this directory using the
@@ -247,14 +236,6 @@ keyless/environment wiring, persisted resumption and strict result/failure
 handling. They are not evidence of current Azure access or model quality.
 See the [verification report](../tests.md) for recorded evidence.
 
-## Local validation
-
-```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-dotnet run --file test_demo.cs
-```
-
 ## Cleanup
 
 First inspect the saved batch ID in Foundry's batch management UI and cancel a
@@ -262,13 +243,21 @@ still-running job if no longer needed. Cancellation can take time and already
 processed requests can be billed. Delete uploaded input/output/error files
 through file management if retaining the account.
 
-For the azd environment, run `azd down --purge`. For the manual resource group:
+For this standalone resource group:
 
 ```bash
-az group delete --name "$RG" --yes
+az group delete --name foundry-lab0 --yes --no-wait
 ```
 
-For the root runner, use the actual group from the saved deployment record.
+For azd: `azd down --purge`.
+
+For the root runner's default resource group:
+
+```bash
+az group delete --name rg-foundry-model-basics-demo --yes --no-wait
+```
+
+Use the actual group from the saved deployment record if you changed prefixes.
 Deleting the dedicated group removes the account and all three deployments;
 it does not remove your local ignored state/results. Do not delete a shared
 group. Local state contains identifiers and synthetic responses, never tokens

@@ -8,17 +8,14 @@ Here, the historical workshop label "WebIQ" means Foundry's built-in **Web Searc
 tool, not the separate [Microsoft Web IQ APIs](https://learn.microsoft.com/web-iq/resources/faq)
 or a private enterprise search integration.
 
-Historical live results below are Python-era evidence and do not validate the
-.NET port; no .NET live Azure validation is claimed.
-
 ## Infrastructure and prerequisites
 
 Bicep creates a Foundry account, project, `gpt-5-mini` Global Standard deployment
-(`2025-08-07`), and a Foundry User role for the presenter. The C# app uses the
-Foundry REST API to create and invoke a temporary server-side prompt-agent version
-with native Web Search, then repeats with an otherwise identical definition using
-no tools. Each version is deleted even on inference failure, before the next
-version is created. A failure stops the comparison.
+(`2025-08-07`), and a Foundry User role for the presenter. The C# script
+creates and invokes a temporary server-side prompt-agent version with
+`web_search`, then repeats with an otherwise identical definition using
+`tools=[]`. Each version is deleted in `finally`, even on inference failure,
+before the next version is created. A failure stops the comparison.
 No separate Bing resource, connection, or API key is required for this path.
 The template serializes model and project creation to avoid Azure `RequestConflict`
 from concurrent writes to the same account.
@@ -37,33 +34,28 @@ processing are intentional workshop simplifications.
 
 ## Deploy
 
-### azd (primary)
-
-Install the Azure Developer CLI and .NET 10 SDK, sign in with `azd auth login`,
-and select a subscription with permission to create resources and assign roles.
-From this folder:
+From the repository root, enter this folder in Bash/Zsh:
 
 ```bash
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
+cd 3-webiq-agent
 ```
 
-`azd up` creates billable resources. Set optional `AZURE_PROJECT_NAME`,
-`AZURE_DEPLOYMENT_NAME`, `AZURE_MODEL_NAME`, `AZURE_MODEL_VERSION`, or
-`AZURE_CAPACITY` with `azd env set` before provisioning to override the
-defaults. `AZURE_ACCOUNT_NAME` can override the generated account name.
-The resource group is `rg-foundry-webiq-agent-<environment-name>`.
+Deploy with azd, signing in to both CLIs with the same user and tenant:
 
-From the repository root, run `dotnet run --file deploy.cs -- --demo 3`.
+```bash
+azd auth login
+az login
+azd env new foundry-lab3
+azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a
+eval "$(azd env get-values)"
+set +a
+```
 
-### Manual az (fallback)
-
-From this folder in Bash/Zsh:
+Or deploy manually:
 
 ```bash
 az login
@@ -86,15 +78,11 @@ export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show \
 
 If Graph is unavailable, supply your user object ID directly. Model name/version,
 deployment name, and capacity are parameters for subscriptions where the default
-model is unavailable. Use `modelName`, `modelVersion`, `deploymentName`,
-`capacity`, `projectName`, or `accountName` with `--parameters` to override
-the corresponding azd settings above. Select a model that supports Web Search.
+model is unavailable. Select a model that supports Web Search.
 
 ## Run
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
 dotnet run --file demo.cs
 dotnet run --file demo.cs -- --prompt "Search Microsoft Learn for Foundry Agent Service and summarize its purpose with citations."
 dotnet run --file demo.cs -- --debug-response
@@ -106,10 +94,14 @@ the new model deployment; changing the C# deployment name alone does not
 upgrade an existing `gpt-4.1-mini` deployment. Refresh the environment variables
 from the deployment outputs afterward, especially if a previous session set
 `AZURE_OPENAI_DEPLOYMENT` to the old name.
+From the repository root, `dotnet run --file deploy.cs -- --demo 3` deploys and executes this
+lab. The [root runner](../README.md) selects all discovered labs if `--demo` is
+omitted; it is not limited to the original four demos.
+
 ### Presenter talk track
 
-1. Show that the native Foundry prompt-agent definition enables Web Search and
-   that the request sets `tool_choice="required"`.
+1. Show that the agent definition contains `web_search` and that the request
+   sets `tool_choice="required"`.
 2. Run the example. Under **WITH WebSearchTool()**, point out the actual
    web-search call count and structured source citations.
 3. Under **WITHOUT WebSearchTool()**, show the otherwise identical definition
@@ -131,19 +123,15 @@ no-tool run requires completed text and rejects unexpected web-search calls or
 structured URL citations. It explicitly labels its answer as not web-retrieved.
 Neither run substitutes a made-up answer on failure.
 
-## Local validation
+## Validate and troubleshoot
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
 dotnet run --file test_demo.cs
 ```
 
-## Troubleshooting
-
-Tests use offline response fixtures. They do not prove
+Tests use synthetic response objects. They do not prove
 subscription access; perform a separate live smoke test before presenting.
 Every response prints its status, output item types, search-call count/statuses,
 and structured URL-citation count before validation, including on failure.
@@ -175,8 +163,8 @@ remove the named agent version in Foundry or delete the dedicated group.
 
 ## Live verification (2026-10-26)
 
-The results below describe the original with-tool-only demo. The new two-run
-comparison needs a separate live smoke test; offline tests mock both responses.
+The results below describe the original upstream with-tool-only demo. The new two-run
+comparison needs a separate live smoke test; offline tests use synthetic responses.
 
 Redeployed in East US 2 under `rg-foundry-webiq-agent-live-20261026` using
 `gpt-5-mini`. The first deployment reproduced `RequestConflict`; serializing the
@@ -190,20 +178,22 @@ project after the model fixed the deployment.
 Parsed the actual service response JSON to verify completed `web_search_call`
 items and `url_citation` annotations; plain-text URLs were not accepted instead.
 Independent `get_version` calls returned HTTP 404 for both temporary agents after
-cleanup. Nine offline tests and Bicep build/lint passed separately.
+cleanup. Nine offline tests and Bicep build/lint passed separately in the upstream lab.
 
 Ignored evidence is retained in `.azure/live-default-2026-10-26.log`,
 `.azure/live-custom-2026-10-26.log`, and `.azure/live-2026-10-26.json`.
 The previous lab deployment had been deleted; the new group remains deployed.
+Its state is recorded for the existing `cleanup.cs` helper.
 
 ## Cleanup
 
-Both temporary agent versions are deleted automatically; the account/project/model
-remain. Use `azd down --purge` for the azd environment, or delete the manual group:
+Both temporary agent versions are deleted automatically; the account/project/model remain:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
+
+For azd: `azd down --purge`.
 
 - [Foundry Web Search setup, terms, and limitations](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/web-search?pivots=python)
 - [Feature F003](../BACKLOG.md#f003---microsoft-foundry-simple-webiq-agent)

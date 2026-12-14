@@ -6,47 +6,29 @@ exhaust Azure quota. A synthetic local booking tool demonstrates a response
 lost after commit and an idempotent retry. A persistent outage, permanent 403,
 and expired deadline demonstrate explicit bounded failure.
 
-## Prerequisites
+## Deploy and run
 
-Requires the .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
+Requires .NET 10 SDK, Azure CLI/Bicep, an interactive Entra user with resource
 creation/role-assignment permissions, and `gpt-4.1-mini` quota.
 
-The template deploys version
+For manual deployment, run the commands from this lab directory. The template deploys version
 `2025-04-14` with GlobalStandard capacity 10 and grants the presenter Cognitive
 Services OpenAI User. Confirm model availability/quota in `eastus2`; allow RBAC
 propagation before inference.
 
-## Deploy
-
-### azd (primary)
-
-From this lab directory, authenticate and create an azd environment. Set the
-presenter's signed-in Entra object ID for the role assignment, then provision
-the resources:
+Deploy with azd from the repository root:
 
 ```bash
-az login
+cd 25-resilience-cost
 azd auth login
-azd env new resilience-cost
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+az login
+azd env new <env>
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
-```
-
-The resource group is `rg-foundry-resilience-cost-<env>`. Load the output
-values into the shell before running the demo:
-
-```bash
 set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
 ```
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 25`.
-
-### Manual az (fallback)
-
-From this lab directory:
 
 ```bash
 az login
@@ -58,17 +40,10 @@ export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.endpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g "$RG" -n demo \
   --query properties.outputs.deployment.value -o tsv)"
+dotnet run --file demo.cs
 ```
 
-## Run
-
-```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs --no-build
-```
-
-The C# REST client has no automatic retries, so every retry counts against the visible
+HTTP requests are not automatically retried so every retry counts against the visible
 application budget. Defaults: six model attempts, four tool attempts, at most
 three attempts per operation, two inference workers, 20-second per-call timeout,
 and a shared 90-second execution deadline. Each attempt reserves budget before
@@ -94,7 +69,7 @@ capacity. Backoff does not solve missing quota or authorization. Azure cost
 budgets/alerts notify; they do not automatically impose a hard spending cap.
 Use application budgets, permissions, monitoring, and operational policy.
 
-This teaching client uses synchronous HTTP timeouts, not a durable cancellation
+This teaching client uses HTTP request timeouts, not a durable cancellation
 service; stopping local waiting does not prove server-side cancellation.
 The tool is local and synthetic, with in-memory idempotency state. Production
 needs transactional durable keys, request-payload binding, and approval (lab 20).
@@ -102,25 +77,16 @@ Public endpoints and no API keys keep provisioning small.
 GlobalStandard processing may occur outside the account region. The model
 capacity is a throughput allocation, not a hard spending cap.
 
-## Local validation
+## Validate and clean up
 
 ```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/main.bicep
-az bicep lint --file infra/resources.bicep
 dotnet run --file test_demo.cs
+az bicep build --file infra/main.bicep --stdout > /dev/null
+az bicep lint --file infra/main.bicep
+az group delete -n "$RG" --yes
 ```
 
-These commands do not provision Azure resources.
-
-## Cleanup
-
-Delete the azd environment with `azd down --purge`, or delete the dedicated
-manual resource group with `az group delete --name "$RG" --yes`. Cleanup is
-destructive; verify the target before deleting it.
-
-## References
+For an azd deployment, use `azd down --purge` instead.
 
 - [Foundry quotas and limits](https://learn.microsoft.com/azure/foundry/openai/quotas-limits)
 - [Azure retry pattern](https://learn.microsoft.com/azure/architecture/patterns/retry)

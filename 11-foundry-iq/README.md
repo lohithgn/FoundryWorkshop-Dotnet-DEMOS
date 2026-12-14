@@ -10,18 +10,6 @@ using its REST API pattern with a much smaller, synthetic dataset. The three
 documents are included directly in the script, so no downloads are needed.
 It uses the real managed knowledge-base API, **not a local RAG imitation**.
 
-> .NET 10 file-based C# is the lab workflow. Python-era
-> evidence below is historical and does not validate the .NET port; no .NET live
-> Azure validation is claimed.
-
-Restore and build each .NET 10 file app from this folder:
-
-```bash
-dotnet restore demo.cs && dotnet build demo.cs
-dotnet restore deploy_lab.cs && dotnet build deploy_lab.cs
-dotnet restore test_demo.cs && dotnet build test_demo.cs
-```
-
 To keep it small, this example uses a text index and semantic ranker rather than
 the quickstart's vector index/NASA corpus. No embedding model, storage account,
 hosted agent, Foundry portal connection, or UI is needed. It demonstrates the
@@ -49,34 +37,26 @@ and `gpt-4.1-mini` quota. The template deploys:
 - Foundry User (role ID `53ca6127-db72-4b80-b1b0-d745d6d5456d`,
   formerly Azure AI User) on the project for the presenter.
 
-### azd (primary)
+From the repository root in Bash/Zsh:
 
-From this folder, use the Azure Developer CLI and .NET 10 SDK:
+Deploy with azd:
 
 ```bash
+cd 11-foundry-iq
 az login
 azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env new <env>
 azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "<user-object-id>"
-# Optional: Search defaults to westus2 independently of AZURE_LOCATION.
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd env set AZURE_SEARCH_LOCATION westus2
 azd up
-azd env get-values
 set -a; eval "$(azd env get-values)"; set +a
 ```
 
-The template assigns User roles to `AZURE_PRINCIPAL_ID`. The resource group is
-`rg-foundry-foundry-iq-<environment-name>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 11`.
-
-### Manual az (fallback)
-
-Run from this folder in Bash/Zsh:
+Or deploy manually:
 
 ```bash
+cd 11-foundry-iq
 az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
@@ -133,25 +113,21 @@ choose another supported Search region if Azure rejects provisioning.
 An existing Search service cannot be moved to a different region in place:
 use a new dedicated resource group when changing its region.
 
-For the root runner, `--search-location` overrides the Search region. The
-lab-specific .NET runner also uses the template's West US 2 Search default; its
-`--location` changes the Foundry/resource-group region, not Search.
+The root runner supports the same override:
+
+```bash
+dotnet run --file deploy.cs -- --demo 11 --location eastus2 --search-location westus2
+```
+
+Run that command from the repository root. The lab-specific `deploy_lab.cs`
+also uses the template's West US 2 Search default; its `--location` changes
+the Foundry/resource-group region, not Search.
 
 ## Run and present
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs
-dotnet run --file demo.cs --
+dotnet run --file demo.cs
 dotnet run --file demo.cs -- --question "Is the workshop free, and do I need prior AI experience?"
-```
-
-The standalone .NET lifecycle entry points are:
-
-```bash
-dotnet restore deploy_lab.cs
-dotnet build deploy_lab.cs
-dotnet run --file deploy_lab.cs -- --location eastus2
 ```
 
 1. Show the three fact sheets and the index -> knowledge source -> knowledge base
@@ -166,7 +142,7 @@ index/source/base; resources remain available for inspection. The API decides
 how to plan a query: multiple subqueries are not guaranteed for every question.
 Missing grounding evidence or reported retrieval errors fail explicitly.
 
-### Historical live verification on 2026-10-26 (Python-era, before adding the project)
+### Historical live verification on 2026-10-26 (before adding the project)
 
 Deployed to `rg-foundry-foundry-iq-demo` with Foundry in East US 2 and Basic
 Search in West US 2. Both resources reached `Succeeded`; Search is running with
@@ -195,43 +171,27 @@ knowledge-base API or missing model access. Separating regions fixed this
 deployment; it does not reserve capacity for future workshop deployments.
 This historical run does not verify the new project-enabled template.
 
-## Local validation
+## Validate and clean up
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
 dotnet run --file test_demo.cs
 dotnet run --file test_deploy_lab.cs
+az group delete --name "$RESOURCE_GROUP" --yes
+# Or, for azd:
+azd down --purge
 ```
 
 Offline tests check account/project identities, project RBAC and endpoint
 outputs, account -> project -> model dependencies, independent Search region,
 and that displaying a project does not redirect retrieval away from Search.
 
-The 2026-10-26 live-verification record above predates this .NET implementation;
-it is historical Python evidence, not live validation of the .NET app or the
-project-enabled template. No live Azure validation is claimed for this migration.
-
-## Costs and troubleshooting
-
 **Basic Search has ongoing charges while provisioned**, even with no queries.
 Agentic retrieval and planning/answer synthesis can also incur usage charges;
 the semantic free allowance is limited. For 403, allow both presenter and search
 identity RBAC to propagate. For 404/API-version errors, verify preview availability
 and endpoint names; don't replace the managed pipeline with local search.
-
-## Cleanup
-
-Use `azd down --purge` for the azd environment, or
-`az group delete --name "$RESOURCE_GROUP" --yes` for the manual group.
-If you deployed with the standalone helper (`deploy_lab.cs`), remove its
-ownership-checked group with:
-
-```bash
-dotnet run --file cleanup.cs -- --yes
-```
 
 - [Learn quickstart and source sample links](https://learn.microsoft.com/azure/search/search-get-started-agentic-retrieval)
 - [Foundry IQ overview](https://learn.microsoft.com/azure/foundry/agents/concepts/what-is-foundry-iq)

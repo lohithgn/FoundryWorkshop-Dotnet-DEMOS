@@ -7,13 +7,22 @@ a real Azure OpenAI request. Each of three runs exports a parent orchestration
 span, a tool span, and a model span through the supported OpenTelemetry SDK and
 Azure Monitor trace exporter. It is not an automatic model-selected tool loop.
 
-## Prerequisites
+## Prerequisites / deploy
 
 .NET 10 SDK, Azure CLI with Bicep, `az login`, a subscription with `gpt-4.1-mini` quota in
 `eastus2` (or override `location`), and permission to create resources and role
 assignments. No API keys. Run commands from this directory.
 
-Register the required providers:
+Deploy with azd:
+
+```bash
+azd env new <env>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Or deploy manually:
 
 ```bash
 az login
@@ -21,55 +30,16 @@ az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 az provider register --namespace Microsoft.Insights --wait
 az provider register --namespace Microsoft.OperationalInsights --wait
-```
-
-## Deploy
-
-### azd (primary)
-
-Install the Azure Developer CLI and authenticate with Azure. From this directory,
-create an azd environment and set its location and the object ID of the identity
-that will receive the lab's roles:
-
-```bash
-az login
-azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
-azd env set AZURE_LOCATION eastus2
-azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
-azd up
-azd env get-values
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-For a service principal, set `AZURE_PRINCIPAL_ID` to its service principal object
-ID and `AZURE_PRINCIPAL_TYPE` to `ServicePrincipal`. The postprovision hook writes
-the deployment outputs to `.azure/deployment.json`; the demo reads the
-Application Insights connection string from that file when it is not set in the
-environment. The resource group is `rg-foundry-agent-tracing-<environment-name>`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 18` to use the root runner.
-
-### Manual az (fallback)
-
-```bash
 az group create -n lab18-tracing -l eastus2
-az deployment group create -g lab18-tracing -n lab18 --template-file infra/resources.bicep \
+az deployment group create -g lab18-tracing -n lab18 -f infra/resources.bicep \
   -p principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.endpoint.value -o tsv)"
 export AZURE_OPENAI_DEPLOYMENT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.deployment.value -o tsv)"
 export APPLICATIONINSIGHTS_CONNECTION_STRING="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.applicationInsightsConnectionString.value -o tsv)"
 ```
 
-For a workload identity, add `principalType=ServicePrincipal` to the manual
-deployment parameters and supply its service principal object ID.
-
-## Run
-
 ```bash
-# Live inference and Azure Monitor export (not part of offline validation):
-dotnet run --file demo.cs
+dotnet run demo.cs
 ```
 
 `principalType=ServicePrincipal` is available for a workload identity; use its
@@ -134,16 +104,15 @@ exported. No auto-instrumentation is enabled, so third-party HTTP instrumentatio
 cannot silently collect content. Inputs are synthetic. Do not add real customer
 data. Sensitive-data recording environment switches are not consumed by this
 manual instrumentation. Exporter offline storage is disabled.
-The exporter receives this demo's `TracerProvider` explicitly so its resource
+The exporter is configured on this demo's `TracerProvider` so its resource
 metadata does not depend on an unrelated or uninitialized global provider.
 
 ```bash
-dotnet run --file test_demo.cs
+dotnet run test_demo.cs
 az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
 ```
 
-Offline tests use an in-memory ActivityListener and mocked model requests: parentage,
+Tests use an `ActivityListener` and mocked model requests: parentage,
 usage, slow call, intentional tool ERROR, and secret-safe model failure. No cloud
 calls occur in tests. A successful flush does **not** prove Azure accepted spans;
 verify the query and exporter warnings. Exporter and GenAI semantic conventions
@@ -158,10 +127,10 @@ processing may leave the account region. Public endpoints are a workshop default
 
 ## Cleanup
 
-Use `azd down --purge` for the azd environment, or delete the manual resource group:
+For azd, run `azd down --purge`. For manual deployment:
 
 ```bash
-az group delete --name lab18-tracing --yes
+az group delete -n lab18-tracing --yes --no-wait
 ```
 
 Delete the root runner's actual resource group instead if used. Remove local
@@ -171,7 +140,7 @@ Delete the root runner's actual resource group instead if used. Remove local
 
 - [Configure tracing and privacy](https://learn.microsoft.com/azure/foundry/observability/how-to/trace-agent-framework)
 - [Azure Monitor custom instrumentation](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify)
-- [Azure Monitor OpenTelemetry exporter for .NET](https://learn.microsoft.com/dotnet/api/azure.monitor.opentelemetry.exporter.azuremonitorexporterextensions.addazuremonitortraceexporter)
+- [Azure Monitor trace exporter](https://learn.microsoft.com/dotnet/api/azure.monitor.opentelemetry.exporter)
 
-The lab uses explicit OTel spans plus `AzureMonitorTraceExporter`, not a fictional
+The lab uses explicit OTel spans plus `AddAzureMonitorTraceExporter`, not a fictional
 Foundry tracing API. No resources are deployed as part of offline validation.

@@ -36,53 +36,31 @@ The backend disables local authentication; APIM uses its managed identity.
 Frontend tokens require the signed-in user's object ID and Azure CLI client ID.
 There are no API keys, APIM subscriptions or secrets in code/logs.
 
-## Deploy
+### Deploy with azd
 
-### azd (primary)
-
-Install the Azure Developer CLI, Azure CLI with Bicep, and .NET 10 SDK
-(10.0.300+). Sign in to Azure CLI as the workshop presenter and to azd, then
-from this lab directory:
+Install the Azure Developer CLI (`azd`) and run from the repository root:
 
 ```bash
+cd 39-gateway-token-limits
+az login
 azd auth login
-azd env new <environment-name>
+azd env new my-env
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs
 ```
 
-APIM Developer provisioning takes 30–60 minutes and incurs charges while
-deployed. Set `AZURE_PUBLISHER_EMAIL` in the azd environment to override the
-default publisher email. The resource group is
-`rg-foundry-gateway-token-limits-<environment-name>`. The postprovision hook
-writes `.azure/deployment.json` from the azd environment for the demo.
+From the repository root: `dotnet run --file deploy.cs -- --demo 39`.
+From the lab folder, the standalone alternative is
+`dotnet run --file deploy_lab.cs -- --prefix rg-foundry`.
 
-From the repository root, run `dotnet run --file deploy.cs -- --demo 39`.
+Do not create an unrecorded group before running standalone: it creates fresh
+groups itself and refuses to adopt an unowned group.
 
-### Manual az (fallback)
-
-From this lab directory, select the subscription and save the deployment outputs:
-
-```bash
-az account set --subscription "<subscription-id>"
-mkdir -p .azure
-az group create --name rg-foundry-gateway-token-limits-demo --location eastus2
-SUBSCRIPTION="$(az account show --query id -o tsv)"
-az deployment group create --resource-group rg-foundry-gateway-token-limits-demo --name gateway-token-limits-demo --template-file infra/resources.bicep \
-  --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
-  --query "{subscription:'$SUBSCRIPTION',resourceGroup:'rg-foundry-gateway-token-limits-demo',outputs:properties.outputs}" -o json > .azure/deployment.json
-```
-
-To override the publisher email, add `publisherEmail="<email>"` to the manual
-`--parameters`. From the lab folder, another standalone alternative is
-`dotnet run --file deploy_lab.cs -- --prefix rg-foundry`. Do not create an
-unrecorded group before running that helper: it creates fresh groups itself and
-refuses to adopt an unowned group.
-
-Prerequisites: .NET 10 SDK (10.0.300+), signed-in
-Azure CLI user; resource/role-assignment
+Prerequisites: .NET 10 SDK (10.0.300+), signed-in Azure CLI user; resource/role-assignment
 creation and ARM policy-read/**write** permissions for the per-run counter reset,
 APIM Developer availability in `eastus2`, and
 `gpt-4.1-mini` GlobalStandard quota capacity 10 (10 RPM / 10,000 TPM), needed
@@ -94,7 +72,7 @@ on preview Foundry portal gateway APIs.
 
 The ownership-safe standalone runner defaults to `rg-foundry-student-*`; use
 `--prefix rg-foundry` for the recorded presentation group. Unowned/unrecorded
-group reuse is refused; owned groups receive the required security tags again.
+group reuse is refused.
 
 Root mappings: `endpoint` → `AZURE_OPENAI_ENDPOINT`,
 `deployment` → `AZURE_OPENAI_DEPLOYMENT`, optional
@@ -115,54 +93,15 @@ counters are isolated. No waiting for the next hour or manual exports is require
 Only bounded propagation retries are allowed; budgets are never increased.
 Run one presentation at a time per gateway: concurrent policy rotations are
 detected by the run-ID gate and fail rather than share or misattribute counters.
-## .NET 10 file-based counterpart
-
-The C# entry points are standalone .NET 10 file-based apps with no
-`.csproj`/`.sln` files and no NuGet dependencies. Starting at the repository
-root, enter this lab directory, then restore and compile the demo and inspect
-the safe CLI help. The shared source
-uses the file-app `#:include` directive, available in .NET 10 SDK 10.0.300+:
+Leave resources deployed for presentation; delete afterwards:
 
 ```bash
-cd 39-gateway-token-limits
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
-dotnet run --file demo.cs -- --help
-```
-
-Deploy/run with the standalone C# counterpart, or replay the demo after an
-existing deployment:
-
-```bash
-dotnet run --file deploy_lab.cs -- --prefix rg-foundry
-dotnet run --file demo.cs
-```
-
-The live C# app uses Azure CLI user tokens for ARM
-(`https://management.azure.com/`) and inference
-(`https://cognitiveservices.azure.com/`), and performs the same privileged
-per-run ARM policy rotation and exact service-side evidence checks as the former Python
-runner. These are live paid service requests. This conversion ran no live
-deployment or gateway/model workload; offline results are not live enforcement
-evidence.
-The C# demo uses the same root-shaped `.azure/deployment.json` output contract;
-saved gateway metadata takes precedence over `AI_GATEWAY_ENDPOINT`.
-
-## Local validation
-
-From this lab directory:
-
-```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
 dotnet run --file test_demo.cs
-dotnet run --file test_azd.cs
+# For an azd deployment:
+azd down --purge
+# For a manual deployment:
+az group delete --name rg-foundry-gateway-token-limits-demo --yes --no-wait
 ```
-
-## Cleanup
-
-Run `azd down --purge` for the azd environment, or delete the dedicated manual
-resource group with `az group delete --name rg-foundry-gateway-token-limits-demo --yes`.
 
 ## Official references
 

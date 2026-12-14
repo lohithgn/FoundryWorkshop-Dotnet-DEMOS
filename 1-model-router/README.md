@@ -30,40 +30,40 @@ This is a public Azure workshop setup, not a production networking design.
   deliberately uses `AzureCliCredential` so deployment and inference use your
   `az login` identity.
 
-## Deploy
+## 1. Deploy
 
-### azd (primary)
+To deploy and run local tests plus this live demo in one
+command, run `dotnet run --file deploy.cs -- --demo 1` from the repository root. Omitting
+`--demo 1` selects every discovered lab, including billable training/evaluation
+and labs with additional tenant prerequisites. See the
+[repository runner instructions](../README.md) for subscription selection, logs,
+and all-demo deployment. The manual steps below remain available.
 
-Install the [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
-sign in with `azd auth login`, and run the following from this folder:
+From the repository root, enter this demo folder in Bash or Zsh:
 
 ```bash
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+cd 1-model-router
+```
+
+Choose your subscription and use a
+dedicated resource group; the cleanup command deletes everything in that group.
+
+Deploy with azd, signing in to both CLIs with the same user and tenant:
+
+```bash
+azd auth login
+az login
+azd env new foundry-lab1
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a
+eval "$(azd env get-values)"
+set +a
 ```
 
-Provisioning creates a dedicated resource group and exports the endpoint and
-deployment name to the azd environment. Load them before running the demo:
-
-```bash
-set -a; eval "$(azd env get-values)"; set +a
-```
-
-The resource group is `rg-foundry-model-router-<environment-name>`.
-Provisioning and inference incur Azure charges. To override template defaults,
-set `AZURE_ACCOUNT_NAME`, `AZURE_CAPACITY`, or `AZURE_DEPLOYMENT_NAME` with
-`azd env set` before provisioning.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 1`.
-
-### Manual az (fallback)
-
-Run in Bash or Zsh from this demo folder. Choose your subscription and use a
-dedicated resource group; the cleanup command deletes everything in that group.
+Or deploy manually:
 
 ```bash
 az login
@@ -98,8 +98,6 @@ Role assignments can take several minutes to propagate.
 ## 2. Run locally
 
 ```bash
-dotnet restore demo.cs
-dotnet build demo.cs --no-restore
 dotnet run --file demo.cs
 
 # Optional: try your own prompt.
@@ -161,27 +159,26 @@ Paris is the capital of France.
 
 ## Local validation
 
-From this folder, with the dependencies installed:
+From this folder:
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-az bicep lint --file infra/resources.bicep
 dotnet run --file test_demo.cs
 ```
 
-Tests are offline and do not deploy resources or incur inference charges.
-Live validation is separate.
+Tests use synthetic data; they do not deploy resources or
+incur inference charges. Live deployment/inference is a separate smoke test.
 
 ## Cleanup
 
-After the demo, use `azd down --purge` for the azd environment, or delete
-only the dedicated manual group you created:
+After the demo, delete only the dedicated group you created:
 
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
+
+For azd: `azd down --purge`.
 
 ## References
 

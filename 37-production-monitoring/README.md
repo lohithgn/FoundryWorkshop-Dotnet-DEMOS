@@ -1,10 +1,6 @@
 # Lab 37 - Detect, diagnose, and recover a live agent regression
 
-Python-era evidence below is historical and does not validate the .NET port;
-no .NET live Azure validation is claimed.
-
-> **Historical Python live verification on 2026-10-27 (pre-migration Python
-> harness; not .NET evidence): blocked, not a completed demo.**
+> **Historical Python live verification on 2026-10-27: blocked, not a completed .NET demo.**
 > Infrastructure, both agents, all three UI scenarios and response-correlated
 > traces work. However, the enabled native continuous-evaluation rules produced
 > no automatic runs, and the strict live gate timed out after 20 minutes.
@@ -37,36 +33,6 @@ automatic remediation, or a full replacement for the Foundry portal.
 The automatic verdict/recovery sequence has **not** passed live; the working
 manual cloud-grader diagnostic is not evidence that continuous evaluation fired.
 
-## .NET 10 file-based apps
-
-Requires the .NET 10 SDK. The `.cs` files are independent .NET 10 file-based applications, with no project
-or solution file. They provide executable offline regression coverage
-for evaluation/response identity matching, strict verdict validation, pending
-state, bounded UI request bodies, JSON-root validation, service-error status mapping,
-input boundaries, and loopback/origin policy. The cloud implementation uses
-`Azure.AI.Projects.Agents` and `Azure.AI.Projects` 3.0.0-beta.6 for prompt versions,
-endpoint routing, and native continuous-evaluation rules; project Responses and
-Azure Monitor APIs provide actual traffic and telemetry. The C# UI never fabricates
-an evaluation or trace result.
-
-`deploy_lab.cs --infra-only` provisions billable Azure resources and is not an
-offline test. Full `deploy_lab.cs` and `demo.cs --live-test` perform paid/live cloud
-operations and were not part of validation. They never silently substitute local
-grading or fallback results.
-
-Cloud-backed C# commands (not part of offline validation; these create resources,
-invoke models, and trigger paid continuous evaluations):
-
-```bash
-dotnet run --file deploy_lab.cs -- --infra-only
-dotnet run --file demo.cs -- --setup
-dotnet run --file demo.cs -- --live-test
-dotnet run --file ui.cs -- --port 8037
-```
-
-Running `deploy_lab.cs` without `--infra-only` also runs setup and the complete
-live regression/recovery gate.
-
 ## Prerequisites
 
 - .NET 10 SDK, Azure CLI/Bicep, and `az login` as a user with resource creation
@@ -83,58 +49,46 @@ Publisher for trace ingestion, plus Reader on Application Insights and Log
 Analytics Reader on its workspace for service-side trace access. No Azure credentials are stored in the repository
 or sent to the browser.
 
-## Deploy
+## Deploy and test
 
-### azd (primary)
+### Deploy with azd
 
-From this directory, sign in and provision the lab:
+Install the Azure Developer CLI (`azd`) and run from the repository root:
 
 ```bash
+cd 37-production-monitoring
 az login
 azd auth login
-azd env new <environment-name>
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env new my-env
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
+dotnet run --file demo.cs -- --setup
 ```
 
-The resource group is `rg-foundry-production-monitoring-<environment-name>`.
-The postprovision hook writes `.azure/deployment.json` for the demo. Then run
-`dotnet run --file demo.cs -- --setup` and `dotnet run --file demo.cs -- --live-test`
-or start the UI as described below. These commands create billable resources and
-invoke paid services.
-The shared azd hook must be available at `../tools/azd-hooks.cs`.
-
-From the repository root, run `dotnet run --file deploy.cs -- --demo 37`.
-
-### Manual az (fallback)
-
-From this lab directory:
+Alternatively, from the lab directory:
 
 ```bash
-az login
-az account set --subscription "<subscription-id>"
-RG=rg-foundry-production-monitoring-demo
-az group create --name "$RG" --location eastus2
-mkdir -p .azure
-az deployment group create --resource-group "$RG" --name production-monitoring-demo \
-  --template-file infra/resources.bicep \
-  --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 \
-  --query properties.outputs -o json > .azure/deployment.json
+dotnet run --file deploy_lab.cs -- --prefix rg-foundry
 ```
 
-Run `dotnet run --file demo.cs -- --setup` and then
-`dotnet run --file demo.cs -- --live-test` to create the agents and run the paid
-live scenario.
+Only **rg-foundry-production-monitoring-demo** is deployed. The command provisions
+the infrastructure, runs unit tests, creates the persistent agents/evaluations/
+rules, then exercises the complete live scenario.
+The shared standalone-runner default is `rg-foundry-student`; use the explicit
+prefix above to reproduce the presenter's deployment.
 
-The standalone alternative is `dotnet run --file deploy_lab.cs -- --prefix rg-foundry`;
-it provisions the infrastructure, runs tests, creates agents and rules, and runs
-the live scenario. Its default prefix is `rg-foundry-student`. The wrapper
-requires its `.azure/lab-deployment.json` ownership record and matching
-`managedBy`/`lab` group tags for reuse. Do not pre-create its group or use an
-unrecorded group created by another deployment path.
+The standalone wrapper requires its `.azure/lab-deployment.json` ownership record
+and matching `managedBy`/`lab` group tags for reuse. Do not pre-create the reference
+group below or use an unrecorded group created by another deployment path.
+
+The equivalent tagged resource-group creation command is:
+
+```bash
+az group create --name rg-foundry-production-monitoring-demo --location eastus2 --tags managedBy=foundry-lab-script lab=37-production-monitoring
+```
 
 To repeat without reprovisioning:
 
@@ -196,7 +150,7 @@ The local UI shows the same cloud evaluation evidence through APIs; it does not
 fabricate portal screenshots, invent alerts, or assert that Azure budget alerts
 are hard caps.
 
-## Evidence and cost
+## Evidence, cost, and cleanup
 
 Ignored `.azure/agents.json` records actual version, evaluation and rule IDs.
 `.azure/live-report.json` retains the six responses, their matching cloud verdicts,
@@ -209,24 +163,13 @@ according to the selected services' pricing. Enabled rules continue evaluating
 new agent traffic; the hourly limit is not a subscription spending cap.
 Agents, endpoints and rules remain deployed for presentation.
 
-## Local validation
-
-From this lab directory:
+Stop the UI, then remove **only this lab's** resources when finished:
 
 ```bash
-az bicep build --file infra/main.bicep --stdout > /dev/null
-az bicep build --file infra/resources.bicep --stdout > /dev/null
-dotnet run --file test_demo.cs
-dotnet run --file test_azd.cs
-```
-
-## Cleanup
-
-Stop the UI, then run `azd down --purge` for the azd environment, or remove
-**only this lab's** manual group:
-
-```bash
-az group delete --name rg-foundry-production-monitoring-demo --yes
+# For an azd deployment:
+azd down --purge
+# For a manual deployment:
+az group delete --name rg-foundry-production-monitoring-demo --yes --no-wait
 ```
 
 References:
