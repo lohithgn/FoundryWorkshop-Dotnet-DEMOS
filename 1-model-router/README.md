@@ -2,7 +2,7 @@
 
 A short terminal demo: send three different prompts to **one endpoint** and show
 which underlying model actually answered each request. Model router chooses a
-model based on the prompt; the Python code never chooses an underlying model.
+model based on the prompt; the C# code never chooses an underlying model.
 Allow about 3-5 minutes to present after provisioning.
 
 ## What gets deployed
@@ -19,7 +19,7 @@ This is a public Azure workshop setup, not a production networking design.
 
 ## Prerequisites
 
-- Python 3.10+; Azure CLI with Bicep (`az bicep version`).
+- .NET 10 SDK; Azure CLI with Bicep (`az bicep version`).
 - An Azure subscription with access and sufficient quota for Model Router in
   **East US 2** (the default). Regional availability, model access, and organization
   policies can still prevent deployment.
@@ -32,8 +32,8 @@ This is a public Azure workshop setup, not a production networking design.
 
 ## 1. Deploy
 
-To deploy, install dependencies, and run local tests plus this live demo in one
-command, run `python3 deploy.py --demo 1` from the repository root. Omitting
+To deploy and run local tests plus this live demo in one
+command, run `dotnet run --file deploy.cs -- --demo 1` from the repository root. Omitting
 `--demo 1` selects every discovered lab, including billable training/evaluation
 and labs with additional tenant prerequisites. See the
 [repository runner instructions](../README.md) for subscription selection, logs,
@@ -41,6 +41,18 @@ and all-demo deployment. The manual steps below remain available.
 
 Run in Bash or Zsh from this demo folder. Choose your subscription and use a
 dedicated resource group; the cleanup command deletes everything in that group.
+
+Deploy with azd:
+
+```bash
+azd auth login
+azd env new <env>
+azd env set AZURE_LOCATION eastus2
+azd up
+eval "$(azd env get-values)"
+```
+
+Or deploy manually:
 
 ```bash
 az login
@@ -51,11 +63,11 @@ RESOURCE_GROUP="rg-foundry-model-router-demo"
 LOCATION="eastus2"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
 
-az group create --name "$RESOURCE_GROUP" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location "$LOCATION"
 az deployment group create \
   --resource-group "$RESOURCE_GROUP" \
   --name model-router-demo \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"
 
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show \
@@ -75,13 +87,10 @@ Role assignments can take several minutes to propagate.
 ## 2. Run locally
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
+dotnet run --file demo.cs
 
 # Optional: try your own prompt.
-python demo.py --prompt "Explain model routing to a Python developer in two sentences."
+dotnet run --file demo.cs -- --prompt "Explain model routing to a Python developer in two sentences."
 ```
 
 You can pass `--endpoint` and `--deployment` instead of environment variables.
@@ -139,15 +148,15 @@ Paris is the capital of France.
 
 ## Local validation
 
-From this folder, with the dependencies installed:
+From this folder:
 
 ```bash
 az bicep build --file infra/main.bicep --stdout > /dev/null
 az bicep lint --file infra/main.bicep
-python -m unittest discover -s . -p 'test_*.py' -v
+dotnet run --file test_demo.cs
 ```
 
-Tests mock authentication and service calls; they do not deploy resources or
+Tests use synthetic data; they do not deploy resources or
 incur inference charges. Live deployment/inference is a separate smoke test.
 
 ## Cleanup
@@ -157,6 +166,8 @@ After the demo, delete only the dedicated group you created:
 ```bash
 az group delete --name "$RESOURCE_GROUP" --yes
 ```
+
+For azd: `azd down --purge`.
 
 ## References
 
