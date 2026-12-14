@@ -34,16 +34,25 @@ processing are intentional workshop simplifications.
 
 ## Deploy
 
-From this folder in Bash/Zsh:
+From the repository root, enter this folder in Bash/Zsh:
 
-Deploy with azd:
+```bash
+cd 3-webiq-agent
+```
+
+Deploy with azd, signing in to both CLIs with the same user and tenant:
 
 ```bash
 azd auth login
-azd env new <env>
+az login
+azd env new foundry-lab3
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+set -a
 eval "$(azd env get-values)"
+set +a
 ```
 
 Or deploy manually:

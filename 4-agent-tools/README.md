@@ -46,16 +46,25 @@ API reported P0v3 capacity. Validate deployment, not just the quota listing.
 
 ## Deploy
 
-From this folder in Bash/Zsh:
+From the repository root, enter this folder in Bash/Zsh:
 
-Deploy with azd:
+```bash
+cd 4-agent-tools
+```
+
+Deploy with azd, signing in to both CLIs with the same user and tenant:
 
 ```bash
 azd auth login
-azd env new <env>
+az login
+azd env new foundry-lab4
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+set -a
 eval "$(azd env get-values)"
+set +a
 ```
 
 Or deploy manually:

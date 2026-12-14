@@ -39,17 +39,28 @@ and labs with additional tenant prerequisites. See the
 [repository runner instructions](../README.md) for subscription selection, logs,
 and all-demo deployment. The manual steps below remain available.
 
-Run in Bash or Zsh from this demo folder. Choose your subscription and use a
+From the repository root, enter this demo folder in Bash or Zsh:
+
+```bash
+cd 1-model-router
+```
+
+Choose your subscription and use a
 dedicated resource group; the cleanup command deletes everything in that group.
 
-Deploy with azd:
+Deploy with azd, signing in to both CLIs with the same user and tenant:
 
 ```bash
 azd auth login
-azd env new <env>
+az login
+azd env new foundry-lab1
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+set -a
 eval "$(azd env get-values)"
+set +a
 ```
 
 Or deploy manually:

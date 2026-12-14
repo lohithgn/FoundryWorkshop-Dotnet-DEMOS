@@ -105,6 +105,12 @@ cost limit; GlobalBatch uses enqueued-token capacity rather than online TPM.
 
 ## Deploy, run, test
 
+From the repository root, enter this folder:
+
+```bash
+cd 0-model-basics
+```
+
 No-cloud walkthrough, from this directory:
 
 ```bash
@@ -113,14 +119,19 @@ dotnet run --file demo.cs -- --section concepts
 
 Cloud deployment and environment setup, also from this directory:
 
-Deploy with azd:
+Deploy with azd, signing in to both CLIs with the same user and tenant:
 
 ```bash
 azd auth login
-azd env new <env>
+az login
+azd env new foundry-lab0
 azd env set AZURE_LOCATION eastus2
+azd env set AZURE_SUBSCRIPTION_ID "$(az account show --query id -o tsv)"
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
+set -a
 eval "$(azd env get-values)"
+set +a
 ```
 
 Or deploy manually:
