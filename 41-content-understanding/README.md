@@ -68,15 +68,20 @@ bounded noninteractive `demo.cs`. Standard output mappings:
 The script reads root-shaped `.azure/deployment.json` directly, including model
 names, so replay requires no manual runtime output exports.
 
-Deploy with azd:
+Deploy with azd, using a globally unique account name:
 
 ```bash
 cd 41-content-understanding
+azd auth login
+az login
+az account set --subscription "<subscription-id>"
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd env set AZURE_ACCOUNT_NAME "<globally-unique-account-name>"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 Manual deployment:
@@ -135,7 +140,7 @@ The historical standalone lab resource group was absent after cleanup on
 deployment and analyzer for diagnosis; these were not a passing fallback.
 After a new run, delete only its isolated lab resource group when finished:
 `az group delete --name rg-foundry-content-understanding-demo --yes --no-wait`,
-or run `azd down --purge` for the azd environment.
+or run `azd down --purge` from the lab directory for the azd environment.
 
 ## Official current references
 

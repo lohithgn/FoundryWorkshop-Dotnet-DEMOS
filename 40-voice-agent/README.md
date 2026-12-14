@@ -50,11 +50,15 @@ Deploy with azd:
 
 ```bash
 cd 40-voice-agent
+azd auth login
+az login
+az account set --subscription "<subscription-id>"
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 Manual deployment:
@@ -95,7 +99,7 @@ transcription/synthesis and retained conversation audio can be billable;
 preview availability is not a promise of free usage or an SLA. There is no
 reserved model capacity in this template. Delete the isolated RG when finished:
 `az group delete --name rg-foundry-voice-agent-demo --yes --no-wait`, or run
-`azd down --purge` for the azd environment.
+`azd down --purge` from the lab directory for the azd environment.
 
 The committed synthetic WAV was generated locally with macOS `say`, Samantha,
 145 words/minute, mono PCM16 24 kHz. `dotnet run --file generate_audio.cs` regenerates it

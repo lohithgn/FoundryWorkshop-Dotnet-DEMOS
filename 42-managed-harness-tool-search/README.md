@@ -26,11 +26,15 @@ Deploy with azd:
 
 ```bash
 cd 42-managed-harness-tool-search
+azd auth login
+az login
+az account set --subscription "<subscription-id>"
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION swedencentral
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 Manual equivalent:
@@ -82,7 +86,8 @@ preview access is not a free-usage guarantee. Public networking and GlobalStanda
 processing outside the account region are workshop simplifications.
 Normal execution attempts temporary-object/role cleanup, but interrupted or
 failed cleanup can leave assets. Inspect the printed/report IDs, then delete only
-the dedicated lab group after confirming the subscription and actual group name:
+the dedicated lab group after confirming the subscription and actual group name.
+Run `azd down` from the lab directory:
 
 ```bash
 azd down --purge

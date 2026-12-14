@@ -25,11 +25,15 @@ Deploy with azd:
 
 ```bash
 cd 44-evaluation-optimizer
+azd auth login
+az login
+az account set --subscription "<subscription-id>"
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 Manual path:
@@ -101,7 +105,8 @@ At most one generation job (two samples), one breadth evaluation run (two rows Ã
 The generated training source excludes refunds; the refund question is reserved for native `validation_set`. The full catalog belongs in baseline agent instructions so heldout measures instruction quality, not unavailable knowledge. The optimizer evaluates prompt-agent configuration entirely in cloud. Client function execution is measured by the separate actual-model tool-trace evaluation; it is not falsely claimed to execute inside prompt-agent optimization or through a persisted prompt-agent tool endpoint.
 
 After inspecting evidence, delete only the dedicated lab group (confirm the
-subscription and actual name, especially when using a custom runner prefix):
+subscription and actual name, especially when using a custom runner prefix).
+Run `azd down` from the lab directory:
 
 ```bash
 azd down --purge

@@ -32,11 +32,15 @@ Deploy with azd:
 
 ```bash
 cd 43-agent-routines
+azd auth login
+az login
+az account set --subscription "<subscription-id>"
 azd env new <env>
+azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
 azd env set AZURE_LOCATION eastus2
 azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
 azd up
-azd env get-values
+set -a; eval "$(azd env get-values)"; set +a
 ```
 
 Manual deployment:
@@ -99,7 +103,7 @@ billable; failed attempts are not a free-usage guarantee. Public networking and
 GlobalStandard processing outside the account region are workshop defaults.
 If the process is interrupted, inspect native routine state and disable/delete
 this run's trigger before leaving it unattended. Delete the dedicated lab group
-after confirming the subscription/name:
+after confirming the subscription/name. Run `azd down` from the lab directory:
 
 ```bash
 azd down --purge
