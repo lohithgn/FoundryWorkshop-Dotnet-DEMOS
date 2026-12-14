@@ -116,7 +116,7 @@ manual output exports:
 az account set --subscription "<subscription-id>"
 dotnet run --file demo.cs -- --preflight --location eastus2
 mkdir -p .azure
-az group create --name rg-foundry-voice-agent-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-voice-agent-demo --location eastus2
 outputs="$(az deployment group create --resource-group rg-foundry-voice-agent-demo --name voice-agent-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query properties.outputs -o json)"
 subscription="$(az account show --query id -o tsv)"
 printf '{"subscription":"%s","resourceGroup":"rg-foundry-voice-agent-demo","outputs":%s}\n' "$subscription" "$outputs" > .azure/deployment.json

@@ -68,7 +68,7 @@ From this lab directory, select the subscription and save the deployment outputs
 ```bash
 az account set --subscription "<subscription-id>"
 mkdir -p .azure
-az group create --name rg-foundry-gateway-token-limits-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-gateway-token-limits-demo --location eastus2
 SUBSCRIPTION="$(az account show --query id -o tsv)"
 az deployment group create --resource-group rg-foundry-gateway-token-limits-demo --name gateway-token-limits-demo --template-file infra/resources.bicep \
   --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \

@@ -169,31 +169,6 @@ dotnet run --file deploy.cs -- --demo 17 --location eastus2 --search-location we
 Keep this override on subsequent deployments to that resource group: Azure
 cannot move an existing Search service to another region in place.
 
-### Required workshop tags
-
-Every lab deployment assigns `SecurityControl=Ignore` and
-`SecurityExemption=StorageAccountKeyAccess` to its resource group and every
-taggable resource, including model deployments and Foundry projects. The
-standalone lab scripts preserve their `managedBy` and `lab` ownership tags.
-Resource tags are explicit because Azure does not inherit resource-group tags.
-Lab 24 also sets both tags under `properties.tags` when creating or updating its
-Agent Applications and managed agent deployments at runtime.
-
-Azure does not support resource tags on role assignments, federated identity
-credentials, policy assignments, API Management API policy resources, individual
-Function definitions, Blob services, Blob containers,
-Blob lifecycle management policies, and Foundry project connections used by
-these templates. Entra directory
-objects and data-plane objects are not
-ARM-tagged resources. These objects are excluded; their taggable parent resources
-receive both tags.
-
-These changes apply on deployment; they do not retroactively update resources
-already running in Azure. Redeploy the infrastructure to update existing tags.
-The root runner also executes paid live demos, so use a lab's documented
-`az group create` and `az deployment group create` commands for infrastructure-only
-updates. Tag values must retain the exact casing shown above.
-
 The script:
 
 1. Discovers every immediate demo folder containing `infra/main.bicep` and

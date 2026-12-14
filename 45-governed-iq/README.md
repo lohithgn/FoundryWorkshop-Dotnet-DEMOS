@@ -68,7 +68,7 @@ From this lab directory:
 az account set --subscription "<subscription-id>"
 RESOURCE_GROUP="rg-foundry-governed-iq-demo"
 mkdir -p .azure
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --template-file infra/resources.bicep \
   --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" searchLocation=westus2 \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json

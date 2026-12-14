@@ -54,7 +54,7 @@ From the repository root, run `dotnet run --file deploy.cs -- --demo 18` to use 
 ### Manual az (fallback)
 
 ```bash
-az group create -n lab18-tracing -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create -n lab18-tracing -l eastus2
 az deployment group create -g lab18-tracing -n lab18 --template-file infra/resources.bicep \
   -p principalId="$(az ad signed-in-user show --query id -o tsv)"
 export AZURE_OPENAI_ENDPOINT="$(az deployment group show -g lab18-tracing -n lab18 --query properties.outputs.endpoint.value -o tsv)"

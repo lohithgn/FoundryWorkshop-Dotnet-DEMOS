@@ -194,7 +194,7 @@ export BROWSER_AUTOMATION_CONNECTION_NAME=browser-workspace
 dotnet run --file demo.cs -- --preflight
 mkdir -p .azure
 az login
-az group create --name rg-browser-runbook --location eastus --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-browser-runbook --location eastus
 az deployment group create \
   --name lab32 \
   --resource-group rg-browser-runbook \

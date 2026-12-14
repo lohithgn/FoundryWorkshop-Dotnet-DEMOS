@@ -141,7 +141,7 @@ and `Microsoft.Storage` if the subscription has not already registered them:
 ```bash
 az login
 az account set --subscription "<subscription-id>"
-az group create --name rg-foundry-document-intelligence-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-document-intelligence-demo --location eastus2
 mkdir -p .azure
 az deployment group create --name document-intelligence-demo \
   --resource-group rg-foundry-document-intelligence-demo \

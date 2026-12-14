@@ -58,7 +58,7 @@ To deploy manually instead, from this lab directory:
 ```bash
 az account set --subscription "<subscription-id>"
 mkdir -p .azure
-az group create --name rg-foundry-agent-routines-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-agent-routines-demo --location eastus2
 az deployment group create --resource-group rg-foundry-agent-routines-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
 dotnet run --file demo.cs -- --preflight

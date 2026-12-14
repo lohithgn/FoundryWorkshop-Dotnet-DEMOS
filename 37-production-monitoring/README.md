@@ -117,7 +117,7 @@ From this lab directory:
 az login
 az account set --subscription "<subscription-id>"
 RG=rg-foundry-production-monitoring-demo
-az group create --name "$RG" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location eastus2
 mkdir -p .azure
 az deployment group create --resource-group "$RG" --name production-monitoring-demo \
   --template-file infra/resources.bicep \

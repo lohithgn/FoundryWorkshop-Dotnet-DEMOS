@@ -61,7 +61,7 @@ To deploy manually instead, from this lab directory:
 ```bash
 az account set --subscription "<subscription-id>"
 mkdir -p .azure
-az group create --name rg-foundry-managed-harness-tool-search-demo --location swedencentral --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-managed-harness-tool-search-demo --location swedencentral
 az deployment group create --resource-group rg-foundry-managed-harness-tool-search-demo --template-file infra/resources.bicep --parameters location=swedencentral principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
 dotnet run --file demo.cs -- --preflight

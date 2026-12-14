@@ -63,7 +63,7 @@ az account set --subscription "<subscription-id>"
 RESOURCE_GROUP="rg-foundry-fleet-governance-demo"
 export AZURE_RESOURCE_GROUP="$RESOURCE_GROUP"
 mkdir -p .azure
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --template-file infra/resources.bicep \
   --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json

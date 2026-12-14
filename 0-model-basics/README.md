@@ -156,7 +156,7 @@ az account set --subscription YOUR_SUBSCRIPTION_ID
 RG=foundry-lab0
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 mkdir -p .azure
 az deployment group create --name lab0 --resource-group "$RG" \
   --template-file infra/resources.bicep \
