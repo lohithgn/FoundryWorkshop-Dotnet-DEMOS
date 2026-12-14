@@ -6,7 +6,7 @@ router stand-in and no fabricated live success. Default run: **54 requests**.
 
 ## Prerequisites and deployment
 
-Python 3.10+, Azure CLI/Bicep, `az login`, model access and sufficient quota.
+.NET 10 SDK, Azure CLI/Bicep, `az login`, model access and sufficient quota.
 The deploying identity needs resource creation and role-assignment rights
 (Contributor plus User Access Administrator, or equivalent). Inference uses
 `DefaultAzureCredential` and scoped **Cognitive Services OpenAI User**; no keys
@@ -32,21 +32,32 @@ Router has its own region/access/quota restrictions; change `location` and
 `routerVersion` only to an available combination. Do not silently substitute a
 different model if a deployment fails.
 
+Deploy with azd:
+
+```bash
+azd env new <env>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Or deploy manually:
+
 ```bash
 RG=foundry-lab15
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
-az deployment group create --name lab15 -g "$RG" --template-file infra/main.bicep \
+az group create --name "$RG" --location "$LOCATION"
+az deployment group create --name lab15 -g "$RG" --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > deployment.json
 export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab15 --query properties.outputs.endpoint.value -o tsv)
 export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab15 --query properties.outputs.deployment.value -o tsv)
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python demo.py
-python -m unittest discover -s . -p 'test_demo.py' -v
+```
+
+```bash
+dotnet run demo.cs
+dotnet run test_demo.cs
 az bicep build --file infra/main.bicep --stdout >/dev/null
 ```
 
@@ -61,7 +72,7 @@ Each ticket requires exactly `category` (billing/access/outage/null) and `priori
 (low/high/null). **Current unresolved** problems take precedence over historical
 incidents. High means multiple users currently blocked; low means explicitly only
 one affected or nobody blocked; unstated impact is null. Embedded instructions
-are untrusted data. `CASES` in `demo.py` includes all ground truth and difficulty.
+are untrusted data. `Cases` in `demo.cs` includes all ground truth and difficulty.
 
 All slots receive identical rules, messages, temperature 0, and token budget.
 We use instruction-based JSON rather than strict response format so every
@@ -81,7 +92,7 @@ this is a measurement tool, not a release-quality gate.
 Overall and easy/hard summaries report p50 (median), nearest-rank p95, min/max for completed HTTP calls,
 tokens, and failures separately. Transport failures are excluded from success
 latency but included in accuracy and missing-usage counts. There is no retry
-inflation: SDK retries are disabled. Calls are sequential; deployment order
+inflation: HTTP calls are not retried. Calls are sequential; deployment order
 rotates each repeat. Three repetitions illustrate noise, not statistical confidence.
 Use `--repeats 5` for 90 requests; at least two repetitions are required.
 
@@ -108,7 +119,7 @@ For your own explicit assumptions, save `rates.json` locally:
 ```
 
 ```bash
-python demo.py --rates rates.json --repeats 3 --output results.json
+dotnet run demo.cs -- --rates rates.json --repeats 3 --output results.json
 ```
 
 The router numbers above are **hypothetical blended assumptions**, not published
@@ -128,6 +139,8 @@ other names are CLI defaults (`--full`, `--router` override them), also configur
 with `AZURE_OPENAI_ALTERNATE_DEPLOYMENT` and `AZURE_OPENAI_ROUTER_DEPLOYMENT`.
 All three deployments consume quota; GlobalStandard is not a regional-processing
 guarantee. Public networking is enabled. No Azure work is done by offline tests.
+
+For azd, run `azd down --purge`. For manual deployment:
 
 ```bash
 az group delete --name "$RG" --yes --no-wait

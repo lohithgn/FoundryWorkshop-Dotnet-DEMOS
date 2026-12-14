@@ -7,7 +7,7 @@ or simulated cloud responses are used in the live runner.
 
 ## Prerequisites and deployment
 
-Python 3.10+, Azure CLI with Bicep, an Azure subscription, and `az login` as a user.
+.NET 10 SDK, Azure CLI with Bicep, an Azure subscription, and `az login` as a user.
 The deployer needs permission to create Cognitive Services/Search resources and role
 assignments (for example Contributor plus User Access Administrator). Register
 `Microsoft.CognitiveServices` and `Microsoft.Search` if necessary. The selected region
@@ -26,26 +26,37 @@ model account's location after it has been created.
 
 From this directory:
 
+Deploy with azd:
+
+```sh
+azd env new <env>
+azd env set AZURE_PRINCIPAL_ID "$(az ad signed-in-user show --query id -o tsv)"
+azd up
+set -a; eval "$(azd env get-values)"; set +a
+```
+
+Or deploy manually:
+
 ```sh
 az login
 az account set --subscription YOUR_SUBSCRIPTION_ID
 export RG=rg-lab17
 export LOCATION=eastus2
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
 mkdir -p .azure
 az deployment group create --resource-group "$RG" --name lab17 \
-  --template-file infra/main.bicep \
+  --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION" \
   --query properties.outputs -o json > .azure/outputs.json
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-export AZURE_OPENAI_ENDPOINT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["endpoint"]["value"])')
-export AZURE_OPENAI_DEPLOYMENT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["deployment"]["value"])')
-export AZURE_OPENAI_EMBEDDING_DEPLOYMENT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["embeddingDeployment"]["value"])')
-export AZURE_SEARCH_ENDPOINT=$(python -c 'import json; print(json.load(open(".azure/outputs.json"))["searchEndpoint"]["value"])')
-python demo.py
+export AZURE_OPENAI_ENDPOINT=$(az deployment group show -g "$RG" -n lab17 --query properties.outputs.endpoint.value -o tsv)
+export AZURE_OPENAI_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab17 --query properties.outputs.deployment.value -o tsv)
+export AZURE_OPENAI_EMBEDDING_DEPLOYMENT=$(az deployment group show -g "$RG" -n lab17 --query properties.outputs.embeddingDeployment.value -o tsv)
+export AZURE_SEARCH_ENDPOINT=$(az deployment group show -g "$RG" -n lab17 --query properties.outputs.searchEndpoint.value -o tsv)
+```
+
+```sh
+dotnet run demo.cs
 ```
 
 Role assignment propagation can take minutes; retry a 403 after checking roles.
@@ -62,9 +73,9 @@ the root runner's environment mapping; this directory can also run independently
 
 ## What to inspect
 
-`python demo.py` is noninteractive. Both 12-word and 48-word configurations use exactly
+`dotnet run demo.cs` is noninteractive. Both 12-word and 48-word configurations use exactly
 the same documents, four questions, labels, embeddings model and top-3 limit.
-Keyword retrieval uses `search_text`, vector retrieval uses `VectorizedQuery`, and
+Keyword retrieval uses `search`, vector retrieval uses `vectorQueries`, and
 hybrid sends both to Search (which combines rankings). Inspect printed passages and
 references **before** each model answer. Compare the final document recall@3 and
 MRR@3 table; duplicate chunks count toward the three slots. Labels evaluate retrieval
@@ -86,10 +97,10 @@ Search: durable index, keyword/vector ranking and hybrid fusion.
 
 ## Offline tests and Bicep validation
 
-No credentials, network, or installed SDKs are needed for these unit tests:
+No credentials or network are needed for these unit tests once dependencies are restored:
 
 ```sh
-python3 -m unittest -v test_demo.py
+dotnet run test_demo.cs
 mkdir -p .azure
 az bicep build --file infra/main.bicep --stdout > .azure/template.json
 ```
@@ -101,7 +112,7 @@ They do not prove live service availability, model quality, or Azure permissions
 
 ## Live rerun (2026-10-26)
 
-Reused `rg-foundry-rag-fundamentals-demo`, with Foundry in East US 2 and Basic
+The upstream Python implementation reused `rg-foundry-rag-fundamentals-demo`, with Foundry in East US 2 and Basic
 Search in West US 2. The full run exited 0 across all 24 combinations: two chunk
 sizes, three retrieval modes, and four questions. Independently parsed 18
 nonempty cited/quoted answers and six abstentions with empty citations/quotes.
@@ -110,7 +121,7 @@ The live runner validated citations and quotes against actual retrieved passages
 Recall@3 was 1.0 in every configuration. MRR@3 was 0.833 for 12-word keyword
 chunks and 1.0 otherwise, matching the previous run. Index-name readback before
 and after the run confirmed no new indexes remained. Six offline tests passed
-separately. Evidence is retained in ignored `.azure/live-2026-10-26.log` and
+separately. Upstream evidence was retained in ignored `.azure/live-2026-10-26.log` and
 `.azure/live-2026-10-26.json`.
 
 ## Costs and cleanup
@@ -128,13 +139,15 @@ Each run creates unique indexes and removes them in `finally`; an interrupted pr
 may leave an index, and deleting indexes does **not** stop Search charges.
 Delete the dedicated resource group to stop resource charges:
 
+For azd, run `azd down --purge`. For manual deployment:
+
 ```sh
 az group delete --name "$RG" --yes --no-wait
-rm -rf .azure .venv __pycache__
+rm -rf .azure
 ```
 
 ## Verified API references
 
-- [Azure OpenAI v1 Python endpoints and Entra authentication](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/switching-endpoints)
+- [Azure OpenAI v1 endpoints and Entra authentication](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/switching-endpoints)
 - [Vector and hybrid queries](https://learn.microsoft.com/azure/search/vector-search-how-to-query)
-- [Python vector quickstart](https://learn.microsoft.com/azure/search/search-get-started-vector)
+- [Vector quickstart](https://learn.microsoft.com/azure/search/search-get-started-vector)
