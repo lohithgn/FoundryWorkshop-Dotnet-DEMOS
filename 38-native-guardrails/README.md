@@ -106,7 +106,7 @@ From this lab directory:
 az login
 az account set --subscription "<subscription-id>"
 RG=rg-foundry-native-guardrails-demo
-az group create --name "$RG" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location eastus2
 OUTPUTS="$(az deployment group create --resource-group "$RG" --name native-guardrails-demo \
   --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 \

@@ -116,7 +116,7 @@ To deploy manually instead, from this lab directory, write the same root-shaped
 ```bash
 az account set --subscription "<subscription-id>"
 mkdir -p .azure
-az group create --name rg-foundry-content-understanding-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-content-understanding-demo --location eastus2
 SUBSCRIPTION="$(az account show --query id -o tsv)"
 az deployment group create --resource-group rg-foundry-content-understanding-demo --name content-understanding-demo --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" --query "{subscription:'$SUBSCRIPTION',resourceGroup:'rg-foundry-content-understanding-demo',outputs:properties.outputs}" -o json > .azure/deployment.json
 ```

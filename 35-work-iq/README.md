@@ -127,7 +127,7 @@ From this lab directory:
 ```bash
 az login
 az account set --subscription "<subscription-id>"
-az group create --name rg-foundry-work-iq-demo --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name rg-foundry-work-iq-demo --location eastus2
 mkdir -p .azure
 az deployment group create --resource-group rg-foundry-work-iq-demo \
   --name work-iq-demo --template-file infra/resources.bicep \

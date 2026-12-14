@@ -106,7 +106,7 @@ az account set --subscription "<subscription-id>"
 RG=rg-foundry-agent-skills-demo
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 az deployment group create --name lab28 --resource-group "$RG" \
   --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"

@@ -88,7 +88,7 @@ az login
 az account set --subscription "<subscription-id>"
 az provider register --namespace Microsoft.CognitiveServices --wait
 RG=lab23-evaluation
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create -n "$RG" -l eastus2
 az deployment group create -g "$RG" -n lab23 --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g "$RG" -n lab23 --query properties.outputs.projectEndpoint.value -o tsv)"

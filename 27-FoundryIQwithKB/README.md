@@ -78,7 +78,7 @@ az provider register --namespace Microsoft.CognitiveServices --wait
 az provider register --namespace Microsoft.Search --wait
 az provider register --namespace Microsoft.Storage --wait
 RG="rg-foundry-FoundryIQwithKB-demo"
-az group create -n "$RG" -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create -n "$RG" -l eastus2
 az deployment group create -g "$RG" -n lab27 --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)" location=eastus2 searchLocation=westus2
 mkdir -p .azure

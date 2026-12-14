@@ -57,7 +57,7 @@ Use a disposable resource group; run from this directory:
 ```bash
 az login
 az account set --subscription "<subscription-id>"
-az group create -n lab24-lifecycle -l eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create -n lab24-lifecycle -l eastus2
 az deployment group create -g lab24-lifecycle -n lab24 --template-file infra/resources.bicep \
   --parameters principalId="$(az ad signed-in-user show --query id -o tsv)"
 export FOUNDRY_PROJECT_ENDPOINT="$(az deployment group show -g lab24-lifecycle -n lab24 --query properties.outputs.projectEndpoint.value -o tsv)"

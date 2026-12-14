@@ -98,7 +98,7 @@ Using the same restricted identity from the setup above:
 ```bash
 RG=foundry-lab14
 LOCATION=eastus2
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 az deployment group create --name lab14 --resource-group "$RG" \
   --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" principalType=ServicePrincipal location="$LOCATION" \

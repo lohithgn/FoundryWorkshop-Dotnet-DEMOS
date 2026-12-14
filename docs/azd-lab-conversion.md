@@ -32,7 +32,6 @@ exactly one lab folder per change.
 ```
 
 The wrapper creates `rg-foundry-<lab-without-number>-<env>` with the tags
-`SecurityControl=Ignore`, `SecurityExemption=StorageAccountKeyAccess`,
 `managedBy=foundry-lab-script`, `lab=<folder>`, and `azd-env-name=<env>`. It
 calls `module lab 'resources.bicep'` scoped to that group and emits
 `AZURE_RESOURCE_GROUP` plus one UPPERCASE output for each template output. The

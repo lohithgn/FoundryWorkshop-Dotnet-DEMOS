@@ -57,7 +57,7 @@ From this lab directory:
 az account set --subscription "<subscription-id>"
 RESOURCE_GROUP="rg-foundry-evaluation-optimizer-demo"
 mkdir -p .azure
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --template-file infra/resources.bicep --parameters location=eastus2 principalId="$(az ad signed-in-user show --query id -o tsv)" \
   --query '{outputs:properties.outputs}' -o json > .azure/deployment.json
 ```
@@ -111,7 +111,7 @@ The historical explicit native heldout evaluation passed, run `evalrun_8c1be5569
 
 Native evaluator breadth: **PASS**, run `evalrun_15901f904d41452ea0ecc66e25872445`; both actual tool traces scored **5/5 for groundedness, relevance, and tool-call accuracy** (six native scores, zero errors). Overall **PASS**, exit 0. Agent-reference function-tool requests encountered connection failures; the documented alternative measures actual model Responses tool calls directly, while optimization continues to target a native prompt agent. Native validation also required mapping `tool_definitions` into groundedness when that column is present; this is implemented and regression-tested. Saved native responses were read back before evaluating, not regenerated during the mapping fix.
 
-**Root replay failures and verified producer changes:** native generation returned `securityControl`/`securityExemption`, not the mandatory `SecurityControl`/`SecurityExemption`, even though the request contained the correct keys. The documented DatasetVersion metadata update supports adding/updating tags; native PUT plus GET successfully repaired the existing generated version without changing its ID, version, or content URI. That repair is now in the producer for every new generation.
+**Root replay failures and verified producer changes:** native generation returned the required dataset tag keys in the wrong (lowercase) casing, even though the request contained the correct keys. The documented DatasetVersion metadata update supports adding/updating tags; native PUT plus GET successfully repaired the existing generated version without changing its ID, version, or content URI. That repair is now in the producer for every new generation.
 
 The root optimizer job `opt_0c96c7916fed469ca3d0908dd59d340b` reported `succeeded`, but its only nonbaseline candidate actually **failed** with `candidate_screening_stalled`: “Candidate screening stopped without an accepted improvement before this candidate completed full validation.” Its baseline already scored 1.0, leaving no higher bounded score to accept. This was **BLOCKED**, not a completed comparison or a cancellation. The current baseline deliberately has instruction-quality headroom; its facts are unchanged and no candidate is fabricated locally. Native job status, termination reason, candidate summary, and actual candidate failures are persisted and included in blocker messages. A service-level `succeeded` with no completed generated candidate cannot pass the feature gate.
 

@@ -222,7 +222,7 @@ dotnet run --file demo.cs -- --preflight
 RG=rg-foundry-native-agent-memory-demo
 LOCATION=eastus2
 PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
-az group create --name "$RG" --location "$LOCATION" --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RG" --location "$LOCATION"
 az deployment group create --name lab31 --resource-group "$RG" \
   --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location="$LOCATION"

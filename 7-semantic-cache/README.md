@@ -131,7 +131,7 @@ az provider register --namespace Microsoft.ApiManagement --wait
 az provider register --namespace Microsoft.Cache --wait
 RESOURCE_GROUP="rg-foundry-semantic-cache-demo"
 PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)"
-az group create --name "$RESOURCE_GROUP" --location eastus2 --tags SecurityControl=Ignore SecurityExemption=StorageAccountKeyAccess
+az group create --name "$RESOURCE_GROUP" --location eastus2
 az deployment group create --resource-group "$RESOURCE_GROUP" --name demo \
   --template-file infra/resources.bicep \
   --parameters principalId="$PRINCIPAL_ID" location=eastus2 \
